@@ -213,6 +213,7 @@ CLAUDE.md                     # project context for AI-assisted development
   the Clients tab)
 - Add read-only user group and necessary RBAC
 - Package into simpler form not requiring --build for deployment/refresh
+- Colorize the log level in logs output to visually separate the columns and also make error logs more noticable
 
 ## License
 
