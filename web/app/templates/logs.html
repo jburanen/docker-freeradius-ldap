@@ -48,7 +48,7 @@
   {% if log_text is none %}
   <p class="muted">No log file yet. If the stack was just updated, recreate it
   so both containers use the shared log volume:
-  <code>docker compose up -d --build --force-recreate freeradius radius-admin</code></p>
+  <code>docker compose up -d --force-recreate</code></p>
   {% endif %}
   <pre class="preview log" id="log">{{ log_text or "" }}</pre>
 </div>

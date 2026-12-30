@@ -216,8 +216,9 @@ custom RADIUS reply attributes.
   auth down. radius-admin overwrites the generated `authorize` on its own
   startup (from rules.json) but only HUPs on explicit Apply.
 - If the freeradius container is recreated, radius-admin must be recreated
-  too (its PID namespace ref breaks); `docker compose up -d` handles this
-  via depends_on.
+  too (its PID namespace ref breaks). `docker compose up -d` without service
+  names does that. `up -d --force-recreate freeradius` does NOT: the panel stays
+  down until a plain `docker compose up -d` (both are in the smoke test).
 - The `radius-policy` named volume prepopulates from the image's stock
   mods-config/files on first create — freeradius must be created before
   radius-admin (depends_on guarantees it), or rlm_files would see an empty
@@ -239,7 +240,7 @@ docker compose logs -f freeradius
 docker compose logs -f radius-admin
 docker compose exec freeradius radtest <user> <pass> localhost 0 <secret>
 docker compose run --rm freeradius radiusd -X    # debug mode (stop the service first)
-docker compose up -d --force-recreate freeradius # apply .env changes
+docker compose up -d --force-recreate   # apply .env changes (never name only freeradius)
 docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build  # from source
 ```
 

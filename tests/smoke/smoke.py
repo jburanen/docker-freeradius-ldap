@@ -184,13 +184,18 @@ def fresh(stack):
     stack.ctl("apply", kind="clients")
 
     stack.env(RADIUS_REQUIRED_GROUP="radius-users")
-    stack.compose("up", "-d", "--force-recreate", "freeradius")
+    stack.compose("up", "-d", "--force-recreate")
     until("the group gate", lambda: rejected(stack.auth("bob", "bob-password", "another-secret")))
     expect("members get in", accepted(stack.auth("alice", "alice-password", "another-secret")))
     s = until("the panel again", lambda: stack.ctl("status"))
     expect("the panel sees the recreated radiusd", s["running"], s)
     stack.ctl("restart")
     expect("and can restart it", accepted(stack.auth("alice", "alice-password", "another-secret")))
+    # With only that service named, the panel loses the container it depends on.
+    stack.compose("up", "-d", "--force-recreate", "freeradius")
+    stack.compose("up", "-d")
+    s = until("the panel after a repair", lambda: stack.ctl("status"), 30)
+    expect("a plain up -d repairs the panel", s["running"], s)
     log = stack.ctl("logs", log="auth")["text"]
     expect("the log", "Access-Reject for bob" in log and "another-secret" not in log, log)
 

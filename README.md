@@ -172,7 +172,9 @@ filter with `sAMAccountName`, `memberOf` group membership).
 | User lookup | `LDAP_USER_BASE_DN`, `LDAP_USER_OBJECT_FILTER`, `LDAP_USER_NAME_ATTRIBUTE` |
 | Group lookup | `LDAP_GROUP_BASE_DN`, `LDAP_GROUP_OBJECT_FILTER`, `LDAP_GROUP_MEMBERSHIP_FILTER`, `LDAP_GROUP_MEMBERSHIP_ATTRIBUTE` |
 
-After changing `.env`, apply with `docker compose up -d --force-recreate`.
+After changing `.env`, apply with `docker compose up -d --force-recreate`. Do not
+name only the `freeradius` service there: the panel depends on its container, and
+stays down until the next `docker compose up -d`.
 
 ### Upgrading
 
