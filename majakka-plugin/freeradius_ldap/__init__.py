@@ -77,12 +77,16 @@ _KINDS: tuple[Kind, ...] = ("clients", "rules")  # clients first: rules refer to
 class FreeradiusLdapPlugin(Plugin):
     manifest = PluginManifest(
         id=pages.ID,
-        short_name="freeradius-ldap",
-        long_name="FreeRADIUS LDAP",
-        # A key and waves.
-        icon='<circle cx="7" cy="15" r="4"/><path d="M10 12l5-5M13 9l2.5 2.5"/>'
-        '<path d="M16 3a6 6 0 0 1 5 5M15.5 6.5a3 3 0 0 1 2 2"/>',
-        version="1.8.0",
+        short_name="freeradius",
+        long_name="FreeRADIUS",
+        # After the octopus of the FreeRADIUS project: a head with one eye, and seven arms.
+        icon='<path fill="currentColor" stroke="none" fill-rule="evenodd" d="M4.7 8.7a7.3 7.3 0 0 1'
+        ' 14.6 0V17H4.7zM8.2 9.2a3.8 3.8 0 0 0 7.6 0a3.8 3.8 0 0 0-7.6 0z"/>'
+        '<circle cx="13.2" cy="9.1" r="2" fill="currentColor" stroke="none"/>'
+        '<path stroke-width="2.8" d="M6.2 9.8a3.6 3.6 0 0 1-3.6 3.6M17.8 9.8a3.6 3.6 0 0 0 3.6 3.6'
+        "M6.4 14.4a3.7 3.7 0 0 1-3.7 3.7M17.6 14.4a3.7 3.7 0 0 0 3.7 3.7"
+        'M8.1 16v4.6M12 16v5.4M15.9 16v4.6"/>',
+        version="1.8.1",
         api_version="9.10",
         description="Controls deployments of docker-freeradius-ldap, alone or in clusters: their "
         "RADIUS clients and attribute rules, restarts, upgrades and logs.",

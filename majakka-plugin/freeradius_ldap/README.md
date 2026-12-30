@@ -1,4 +1,4 @@
-# FreeRADIUS LDAP
+# FreeRADIUS
 
 Controls deployments of [docker-freeradius-ldap](https://github.com/jburanen/docker-freeradius-ldap) from one place:
 standalone ones, whole clusters, or any selection of them. Their own web panels keep working next to it.
