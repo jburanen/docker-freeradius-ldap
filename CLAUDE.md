@@ -6,11 +6,14 @@ custom RADIUS reply attributes.
 
 ## Hard constraints
 
-- **`docker compose up -d` must be the entire deployment.** The freeradius
-  service stays on the unmodified official image with config bind-mounted —
-  never add a Dockerfile for it. The web panel is the one exception: compose
-  builds `web/Dockerfile` automatically on first `up`; no manual build
-  commands may ever be required.
+- **`docker compose up -d` must be the entire deployment**, with only
+  `docker-compose.yml` and `.env` on the host: no clone, no build. Both services
+  run prebuilt images from GHCR. `docker-compose.build.yml` builds them from the
+  repo instead. Nothing site-specific may ever be baked into an image.
+- **Never add a top-level `name:` to docker-compose.yml, or rename its services,
+  containers or volumes.** Compose names volumes after the directory: existing
+  deployments would start with empty ones. The Majakka plugin also relies on the
+  container names and the image role label.
 - **Most site-specific config comes from `.env`.** FreeRADIUS configs use
   native `$ENV{VAR}` expansion (parsed at startup). Never hardcode
   credentials, hosts, or filters in raddb files; add a variable to
@@ -23,11 +26,14 @@ custom RADIUS reply attributes.
 
 ## Architecture
 
-- `freeradius` service: official `freeradius/freeradius-server:3.2.7-alpine`
-  image (overridable via `FREERADIUS_IMAGE`; the default is duplicated in
-  radius-admin's environment for the footer fallback — keep in sync),
-  UDP 1812/1813. PID 1 is a small `sh` supervisor loop (in the compose
-  `command`) that keeps radiusd running and relaunches it on exit; radiusd's
+- `freeradius` service: `ghcr.io/jburanen/freeradius-ldap`, from
+  `freeradius/Dockerfile`: the official
+  `freeradius/freeradius-server:3.2.7-alpine` image (build arg
+  `FREERADIUS_IMAGE`, also baked into radius-admin for the footer fallback —
+  keep the defaults in both Dockerfiles in sync) plus `raddb/` and the supervisor.
+  amd64 only, as the base image is.
+  UDP 1812/1813. PID 1 is a small `sh` supervisor loop
+  (`freeradius/radius-supervisor.sh`) that keeps radiusd running and relaunches it on exit; radiusd's
   stdout is mirrored to `/logs/radius.log` on the `radius-logs` volume via a
   fifo + `tee`. The supervisor (not `exec radiusd`) is PID 1 so the shared
   PID namespace survives a radiusd restart — that is how the panel applies
@@ -36,7 +42,8 @@ custom RADIUS reply attributes.
   Alpine variant is required: its libldap links OpenSSL like FreeRADIUS itself,
   while the Ubuntu image mixes GnuTLS/OpenSSL (rlm_ldap warns of TLS
   instability/crashes).
-- Mounted config (repo `freeradius/raddb/` → container `/etc/raddb/`):
+- Config baked into the image (repo `freeradius/raddb/` →
+  `/opt/etc/raddb/`, which `/etc/raddb` links to):
   - `clients.conf` — thin stub; `$-INCLUDE clients-generated/clients.conf`
     (optional include) pulls the panel-generated client list from the
     `radius-clients` volume (mounted at `/etc/raddb/clients-generated`)
@@ -47,12 +54,12 @@ custom RADIUS reply attributes.
     site's post-auth / Post-Auth-Type REJECT (outer only, or EAP would
     double-log)
   - `sites-available/default` and `inner-tunnel` — replace stock sites
-    (stock `sites-enabled/` symlinks point there, so mounting over
+    (stock `sites-enabled/` symlinks point there, so replacing
     sites-available is sufficient). PAP → `Auth-Type ldap` (bind-as-user);
     EAP handled via inner-tunnel; optional group gate via
     `RADIUS_REQUIRED_GROUP` (empty = allow all directory users).
 - `radius-admin` service (`web/`): Flask + ldap3 + waitress on python alpine,
-  built by compose. Manages "attribute rules" (LDAP group [+ optional NAS
+  image `ghcr.io/jburanen/freeradius-ldap-admin`. Manages "attribute rules" (LDAP group [+ optional NAS
   scope: a single NAS IP or a **client profile**] → RADIUS reply attributes) stored in the `admin-data` volume as
   rules.json, rendered as a FreeRADIUS users file into the `radius-policy`
   volume, which freeradius mounts at `/opt/etc/raddb/mods-config/files`
@@ -66,7 +73,7 @@ custom RADIUS reply attributes.
   dropdown is populated from clients.json; a rule referencing a since-deleted
   profile still renders (shown "(deleted)" in the editor) and simply never
   matches. Apply = rewrite file + SIGHUP radiusd via shared PID namespace
-  (`pid: "container:freeradius"`). A **Clients** tab manages client
+  (`pid: "service:freeradius"`). A **Clients** tab manages client
   **profiles** (clients.json in admin-data → `clients.conf` on the
   `radius-clients` volume). A profile is a named parameter set (secret,
   proto, options) plus one or more CIDRs; each CIDR renders as its own
@@ -117,6 +124,20 @@ custom RADIUS reply attributes.
   CIDRs, secret, proto, nas_type, require_message_authenticator /
   limit_proxy_state, and free-form extra directives; profile names must be
   unique (they seed the client{} block names).
+
+- `web/app/ctl.py`: the same operations as the panel from the command line, JSON
+  on stdin and stdout, for `docker exec`. It imports `app.py` and reuses its
+  functions. Panel and ctl.py are two processes that change the same files, so
+  everything that reads, changes and saves rules or clients holds
+  `config_lock()` (flock on `/data/.lock`; routes: `@locked_post`). Never call a
+  peer while holding it. Its output has a `protocol` number that the plugin
+  checks: raise it on incompatible changes.
+- `majakka-plugin/freeradius_ldap/`: plugin for
+  [Majakka](https://github.com/jburanen/majakka), over SSH + `docker exec
+  ctl.py`. It may import only `majakka.core.plugins` and `majakka.core.models`.
+  Run `majakka plugin-manifest` after each change of its manifest and commit
+  `manifest.json`. Never put a RADIUS secret in the inputs of a job, the cache or
+  a message: Majakka logs those.
 
 ## Gotchas / domain notes
 
@@ -213,27 +234,35 @@ custom RADIUS reply attributes.
 
 ```sh
 docker compose up -d                    # deploy / apply compose changes
-./merge-env.sh                          # after git pull: append new .env vars
+./merge-env.sh                          # when upgrading: append new .env vars
 docker compose logs -f freeradius
 docker compose logs -f radius-admin
 docker compose exec freeradius radtest <user> <pass> localhost 0 <secret>
 docker compose run --rm freeradius radiusd -X    # debug mode (stop the service first)
 docker compose up -d --force-recreate freeradius # apply .env changes
-docker compose up -d --build radius-admin        # after changing web/
+docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build  # from source
 ```
 
 ## Testing changes
 
-There is no test suite; verification is behavioral, against a real
-LDAP/AD directory (there is no bundled dev directory — removed 2026-07-15).
-After any raddb change: `radiusd -XC` inside the container checks config
-syntax (`docker compose run --rm freeradius radiusd -XC`), then radtest a
-known directory account: valid password accepts, wrong password rejects,
-and with `RADIUS_REQUIRED_GROUP` set a non-member rejects.
+- `pytest tests/unit`: panel and ctl.py, also on Windows (conftest.py stands in
+  for `fcntl`).
+- `python3 tests/smoke/smoke.py build|fresh|upgrade`: the real compose file with
+  real containers and a throwaway OpenLDAP. It uses the real container names, so
+  only run it in CI or on a Docker host without a deployment.
+- `majakka-plugin/tests`: needs Majakka installed (`pip install -e` of a clone).
 
-> Note (2026-07-15): the Windows machine this repo is developed on has no
-> Docker/WSL; changes ship reviewed but unexecuted and are verified on the
-> deployment host. Expect to iterate from `radiusd -XC` / container logs.
+CI runs all of them. The Windows machine this repo is developed on has no
+Docker, so container changes are first tested there. Not covered: Active
+Directory. After changes to LDAP or auth, radtest a known account against a real
+one.
+
+## Releasing
+
+Set the version in `ADMIN_VERSION`, both `STACK_VERSION` defaults in
+docker-compose.yml, `.env.example` and the manifest of the plugin, merge, and
+push the tag `v<version>`. The release workflow checks, tests, pushes the images
+and creates the GitHub release.
 
 ## Conventions
 
@@ -242,8 +271,8 @@ and with `RADIUS_REQUIRED_GROUP` set a non-member rejects.
   policies, dictionaries).
 - Config style follows stock FreeRADIUS 3.2 raddb (tabs, `&attribute`
   references in unlang).
-- Bump `ADMIN_VERSION` in `web/app/app.py` (shown in the footer) whenever
-  the panel's behavior changes.
+- `ADMIN_VERSION` in `web/app/app.py` is the version of the whole stack, see
+  Releasing.
 - Decision log: `.claude/memory/decisions.md`. Open roadmap: README.
 
 ## Roadmap (agreed)

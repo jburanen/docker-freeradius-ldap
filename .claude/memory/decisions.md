@@ -13,6 +13,30 @@ rejected.
 **Rejected alternatives:** ...
 ```
 
+## 2026-12-30 — Released as two prebuilt images on GHCR (1.8.0)
+**Decided:** `ghcr.io/jburanen/freeradius-ldap` (official alpine image + raddb +
+supervisor script) and `ghcr.io/jburanen/freeradius-ldap-admin`, one version for
+both (`ADMIN_VERSION` = git tag), built, smoke-tested and pushed by GitHub
+Actions. Deploying needs only docker-compose.yml and .env. Supersedes "no
+Dockerfile for freeradius" and "compose builds the panel". amd64 only, as the
+base image is. No top-level `name:` in compose: it would orphan the volumes of
+existing deployments.
+**Rejected alternatives:** panel image only (raddb files would still have to ship
+beside the compose file); one combined image (updating the panel would interrupt
+RADIUS).
+
+## 2026-12-30 — Majakka plugin manages deployments through `docker exec ctl.py`
+**Decided:** the plugin (majakka-plugin/) signs in to the Docker host over SSH and
+runs `/app/ctl.py` in radius-admin, JSON in and out. Panel and ctl.py share a
+file lock (`config_lock`). Edits only save; applies are separate jobs, one
+instance of a group at a time, stopping at the first failure.
+**Why:** no new network API or key, RADIUS secrets never cross plain HTTP, and
+the same connection can upgrade the containers.
+**Rejected alternatives:** a management HTTP API on the panel; writing the JSON
+files from outside (no validation, no lock).
+**Limitation:** an unreachable instance is not queued, unlike the panel's own
+cluster apply.
+
 ## 2026-07-17 — Attribute rules can target a client profile, not just a NAS IP
 **Decided:** A rule's NAS scope is now one of: all devices, a single NAS IP,
 or a client **profile** (picked from clients.json in the rule editor). Model:

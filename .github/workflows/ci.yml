@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install -q flask==3.0.3 ldap3==2.9.1 waitress==3.0.2 pytest
+      - run: pytest -q tests/unit
+      - run: shellcheck freeradius/radius-supervisor.sh merge-env.sh
+
+  plugin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: jburanen/majakka
+          path: majakka
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install -q -e "./majakka[dev]"
+      - run: majakka plugin-manifest --check majakka-plugin/freeradius_ldap
+      - run: ruff check majakka-plugin && ruff format --check majakka-plugin
+      - run: mypy --config-file majakka-plugin/pyproject.toml majakka-plugin/freeradius_ldap
+      - run: pytest -q -c majakka-plugin/pyproject.toml majakka-plugin/tests
+
+  smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [fresh, upgrade]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        if: matrix.scenario == 'upgrade'
+        with:
+          ref: 8605e6091d2421feeffdd3f6cf0d33adb3f3a740 # the last version that was only a git clone, 1.7.4
+          path: old
+      - run: python3 tests/smoke/smoke.py build
+      - run: python3 tests/smoke/smoke.py ${{ matrix.scenario }} ${{ matrix.scenario == 'upgrade' && 'old' || '' }}

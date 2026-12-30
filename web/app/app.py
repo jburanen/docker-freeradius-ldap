@@ -11,6 +11,7 @@ Login uses the same LDAP settings as RADIUS itself (bind-as-user), gated by
 membership in the ADMIN_GROUP group.
 """
 
+import fcntl
 import glob
 import hashlib
 import hmac
@@ -29,6 +30,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from functools import wraps
 
@@ -41,8 +43,9 @@ from ldap3.utils.conv import escape_filter_chars
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("radius-admin")
 
-# Shown in the footer; bump when the panel changes.
-ADMIN_VERSION = "1.7.4"
+# Shown in the footer. The release version of the whole stack: the release
+# workflow refuses a git tag that differs from it.
+ADMIN_VERSION = "1.8.0"
 
 
 def env(name, default=None, required=False):
@@ -204,6 +207,42 @@ def atomic_write(path, content):
     os.replace(tmp, path)
 
 
+# Two processes change the files in DATA_DIR: this panel, and ctl.py (run with
+# `docker exec`, see there). Everything that reads, changes and saves rules or
+# clients, or applies them, holds this lock, so that neither loses what the
+# other wrote. Never call a peer while holding it: two instances that apply to
+# each other would wait for one another.
+_config_mutex = threading.RLock()
+_config_depth = 0
+
+
+@contextmanager
+def config_lock():
+    global _config_depth
+    with _config_mutex:
+        if _config_depth:  # this thread has the file lock already
+            yield
+            return
+        with open(os.path.join(DATA_DIR, ".lock"), "w", encoding="utf-8") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)  # released when the file is closed
+            _config_depth += 1
+            try:
+                yield
+            finally:
+                _config_depth -= 1
+
+
+def locked_post(view):
+    """Hold config_lock() while a view handles a POST. Pages stay readable."""
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if request.method != "POST":
+            return view(*args, **kwargs)
+        with config_lock():
+            return view(*args, **kwargs)
+    return wrapped
+
+
 def load_json(path, default):
     try:
         with open(path, encoding="utf-8") as f:
@@ -299,6 +338,14 @@ def rendered_hash(rules):
     body = json.dumps(
         [r for r in rules if r.get("enabled", True)], sort_keys=True
     )
+    return hashlib.sha256(body.encode()).hexdigest()
+
+
+def content_hash(items):
+    """Of rules or clients, disabled ones too, without their ids: equal on two
+    instances that have the same configuration, however it got there."""
+    body = json.dumps([{k: v for k, v in i.items() if k != "id"} for i in items],
+                      sort_keys=True)
     return hashlib.sha256(body.encode()).hexdigest()
 
 
@@ -644,6 +691,10 @@ def cluster_api(view):
     return wrapped
 
 
+def has_line_break(value):
+    return any(c in str(value) for c in "\r\n")
+
+
 def validate_rules_payload(rules):
     """Structural check of a pushed ruleset; returns an error string or None."""
     if not isinstance(rules, list):
@@ -654,13 +705,17 @@ def validate_rules_payload(rules):
         name = str(rule.get("name", "")).strip()
         if not name or not str(rule.get("ldap_group", "")).strip():
             return "every rule needs a name and an LDAP group"
+        # Both end up in the generated users file: a line break would let them
+        # add lines of their own to it.
+        if has_line_break(rule["name"]) or has_line_break(rule["ldap_group"]):
+            return f"line break in the name or LDAP group of rule {name!r}"
         if rule.get("nas_ip"):
             try:
                 ipaddress.ip_address(rule["nas_ip"])
             except ValueError:
                 return f"invalid NAS IP in rule {name!r}"
         profile = rule.get("nas_profile")
-        if profile is not None and (not isinstance(profile, str) or "\n" in profile):
+        if profile is not None and (not isinstance(profile, str) or has_line_break(profile)):
             return f"invalid NAS profile in rule {name!r}"
         attrs = rule.get("attributes")
         if not isinstance(attrs, list) or not attrs:
@@ -1023,9 +1078,9 @@ def validate_rule_form(form, profile_names=()):
     nas_ip = ""
     nas_profile = ""
     enabled = form.get("enabled") == "on"
-    if not name:
-        errors.append("Rule name is required.")
-    if not ldap_group or "\n" in ldap_group:
+    if not name or has_line_break(name):
+        errors.append("Rule name is required (single line).")
+    if not ldap_group or has_line_break(ldap_group):
         errors.append("LDAP group is required (single line).")
     if nas_mode == "ip":
         nas_ip = form.get("nas_ip", "").strip()
@@ -1275,6 +1330,7 @@ def index():
 
 @app.route("/rules/new", methods=["GET", "POST"])
 @login_required
+@locked_post
 def rule_new():
     profiles = [c["name"] for c in load_clients()]
     if request.method == "POST":
@@ -1295,6 +1351,7 @@ def rule_new():
 
 @app.route("/rules/<rule_id>/edit", methods=["GET", "POST"])
 @login_required
+@locked_post
 def rule_edit(rule_id):
     rules = load_rules()
     existing = next((r for r in rules if r["id"] == rule_id), None)
@@ -1318,6 +1375,7 @@ def rule_edit(rule_id):
 
 @app.post("/rules/<rule_id>/delete")
 @login_required
+@locked_post
 def rule_delete(rule_id):
     rules = [r for r in load_rules() if r["id"] != rule_id]
     save_rules(rules)
@@ -1327,6 +1385,7 @@ def rule_delete(rule_id):
 
 @app.post("/rules/<rule_id>/toggle")
 @login_required
+@locked_post
 def rule_toggle(rule_id):
     rules = load_rules()
     for r in rules:
@@ -1361,6 +1420,7 @@ def clients_page():
 
 @app.route("/clients/new", methods=["GET", "POST"])
 @login_required
+@locked_post
 def client_new():
     if request.method == "POST":
         profile, errors = validate_profile_form(request.form)
@@ -1381,6 +1441,7 @@ def client_new():
 
 @app.route("/clients/<client_id>/edit", methods=["GET", "POST"])
 @login_required
+@locked_post
 def client_edit(client_id):
     clients = load_clients()
     existing = next((c for c in clients if c["id"] == client_id), None)
@@ -1405,6 +1466,7 @@ def client_edit(client_id):
 
 @app.post("/clients/<client_id>/delete")
 @login_required
+@locked_post
 def client_delete(client_id):
     clients = [c for c in load_clients() if c["id"] != client_id]
     save_clients(clients)
@@ -1414,6 +1476,7 @@ def client_delete(client_id):
 
 @app.post("/clients/<client_id>/toggle")
 @login_required
+@locked_post
 def client_toggle(client_id):
     clients = load_clients()
     for c in clients:
@@ -1442,7 +1505,8 @@ def clients_apply():
 
     config_ts = time.time()
     if "local" in targets:
-        ok, message = apply_clients(clients, user, config_ts)
+        with config_lock():
+            ok, message = apply_clients(clients, user, config_ts)
         log.info("clients apply by %s: %s", user, message)
         flash(f"{CLUSTER_NODE_NAME}: {message}" if peers else message,
               "ok" if ok else "error")
@@ -1464,7 +1528,8 @@ def apply():
 
     config_ts = time.time()  # orders this apply across the cluster
     if "local" in targets:
-        ok, message = apply_rules_locally(rules, user, config_ts)
+        with config_lock():
+            ok, message = apply_rules_locally(rules, user, config_ts)
         log.info("apply by %s: %s", user, message)
         # Only name the instance when there is a cluster to disambiguate.
         flash(f"{CLUSTER_NODE_NAME}: {message}" if peers else message,
@@ -1594,6 +1659,7 @@ def api_cluster_peers():
 
 @app.post("/api/cluster/apply")
 @cluster_api
+@locked_post
 def api_cluster_apply():
     data = request.get_json(silent=True) or {}
     rules = data.get("rules")
@@ -1619,6 +1685,7 @@ def api_cluster_apply():
 
 @app.post("/api/cluster/apply-clients")
 @cluster_api
+@locked_post
 def api_cluster_apply_clients():
     data = request.get_json(silent=True) or {}
     clients = data.get("clients")

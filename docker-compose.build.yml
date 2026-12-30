@@ -1,0 +1,15 @@
+# Builds the images from this repository instead of pulling the release:
+#   docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+services:
+  freeradius:
+    image: freeradius-ldap:dev
+    build:
+      context: ./freeradius
+      args:
+        FREERADIUS_IMAGE: ${FREERADIUS_IMAGE:-freeradius/freeradius-server:3.2.7-alpine}
+  radius-admin:
+    image: freeradius-ldap-admin:dev
+    build:
+      context: ./web
+      args:
+        FREERADIUS_IMAGE: ${FREERADIUS_IMAGE:-freeradius/freeradius-server:3.2.7-alpine}
