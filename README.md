@@ -3,15 +3,23 @@
 A Docker-deployed [FreeRADIUS](https://freeradius.org/) server backed by an
 LDAP or Active Directory user database, with a web admin panel for managing
 custom RADIUS reply attributes (Cisco IOS, Check Point Gaia, Brocade ICX
-presets included). `docker compose up -d` is the entire deployment — the
-FreeRADIUS service runs the unmodified official image configured through
-`.env`, and Compose builds the small admin panel image automatically on
-first run.
+presets included). `docker compose up -d` is the entire deployment: Compose
+pulls two prebuilt images, and everything specific to your site comes from
+`.env`. Several deployments can form a cluster, and a
+[Majakka plugin](#majakka-plugin) manages any number of them from one place.
 
 ## Quick start
 
+You need Docker with Compose 2.17 or newer, on a 64-bit Intel or AMD (amd64)
+Linux host. No clone of this repository is needed, only two files:
+
 ```sh
-cp .env.example .env        # point it at your AD/LDAP and set secrets
+mkdir freeradius-ldap && cd freeradius-ldap
+base=https://github.com/jburanen/docker-freeradius-ldap/releases/latest/download
+curl -fLO $base/docker-compose.yml
+curl -fL -o .env $base/env.example
+chmod 600 .env
+nano .env                   # point it at your AD/LDAP and set secrets
 docker compose up -d
 ```
 
@@ -88,7 +96,7 @@ one click.
 
 1. In each instance's `.env`, set the **same** `CLUSTER_SECRET`, a friendly
    `CLUSTER_NODE_NAME`, and `CLUSTER_NODE_URL` (that panel's address as the
-   other instances reach it), then `docker compose up -d --build radius-admin`.
+   other instances reach it), then `docker compose up -d`.
 2. On the new instance's **Cluster** page, register the URL of any existing
    member (or vice versa). Registration is mutual and the member list is
    shared, so one action joins the full mesh.
@@ -114,15 +122,32 @@ deliveries are shown on the Cluster page, where they can also be cancelled.
 The queue lives on the originating instance: if that instance is itself down,
 delivery resumes when it returns.
 
+## Majakka plugin
+
+[majakka-plugin/freeradius_ldap](majakka-plugin/freeradius_ldap/README.md) is a
+plugin for [Majakka](https://github.com/jburanen/majakka) that controls
+standalone deployments and clusters from one page: see what is applied where,
+edit client profiles and attribute rules on any selection of instances, apply,
+copy a configuration, restart, upgrade and read logs. It works over SSH to the
+Docker hosts, so the deployments need no extra port or key, and it needs
+version 1.8.0 or newer of them. On the **Plugins** page of Majakka, import
+`majakka-freeradius-ldap.tgz` from the
+[latest release](https://github.com/jburanen/docker-freeradius-ldap/releases/latest).
+
 ## How it works
 
-- **freeradius** runs the official `freeradius/freeradius-server` image.
-  Project config files are bind-mounted over the stock ones; FreeRADIUS's
-  native `$ENV{...}` expansion pulls every site-specific value (LDAP server,
-  bind credentials, filters) from the container environment, which Compose
-  loads from `.env`. Nothing is baked into an image. RADIUS clients (NAS
-  devices and their shared secrets) are the exception — they are managed in
-  the panel's Clients tab and written to a shared volume.
+| Image | What it is |
+|---|---|
+| `ghcr.io/jburanen/freeradius-ldap` | The official `freeradius/freeradius-server` (Alpine) with the configuration in `freeradius/raddb/` |
+| `ghcr.io/jburanen/freeradius-ldap-admin` | The admin panel |
+
+- **freeradius**: FreeRADIUS's native `$ENV{...}` expansion pulls every
+  site-specific value (LDAP server, bind credentials, filters) from the
+  container environment, which Compose loads from `.env`. The image has no
+  values of yours in it. RADIUS clients (NAS devices and their shared secrets)
+  are the exception — they are managed in the panel's Clients tab and written to
+  a shared volume. To change a configuration file itself, mount your own over
+  it: there is an example in `docker-compose.yml`.
 - **Users** are looked up in LDAP/AD; plaintext (PAP) requests authenticate by
   binding to the directory as the user — the standard approach for Active
   Directory, which never exposes password hashes.
@@ -138,7 +163,7 @@ filter with `sAMAccountName`, `memberOf` group membership).
 | Area | Variables |
 |------|-----------|
 | Ports | `RADIUS_AUTH_PORT`, `RADIUS_ACCT_PORT`, `ADMIN_PORT` |
-| Server image | `FREERADIUS_IMAGE` (optional override) |
+| Version | `STACK_VERSION` (optional) |
 | RADIUS clients | Managed in the panel's **Clients** tab (not `.env`) |
 | Access policy | `RADIUS_REQUIRED_GROUP` |
 | Admin panel | `ADMIN_GROUP`, `ADMIN_SESSION_SECRET`, `RADIUS_LOG_MAX_MB` |
@@ -147,24 +172,48 @@ filter with `sAMAccountName`, `memberOf` group membership).
 | User lookup | `LDAP_USER_BASE_DN`, `LDAP_USER_OBJECT_FILTER`, `LDAP_USER_NAME_ATTRIBUTE` |
 | Group lookup | `LDAP_GROUP_BASE_DN`, `LDAP_GROUP_OBJECT_FILTER`, `LDAP_GROUP_MEMBERSHIP_FILTER`, `LDAP_GROUP_MEMBERSHIP_ATTRIBUTE` |
 
-After changing `.env`, apply with `docker compose up -d --force-recreate freeradius`.
+After changing `.env`, apply with `docker compose up -d --force-recreate`. Do not
+name only the `freeradius` service there: the panel depends on its container, and
+stays down until the next `docker compose up -d`.
 
 ### Upgrading
 
-New versions can introduce new `.env` variables. After a `git pull`, merge
-them into your existing `.env` without touching your customizations:
+Set the release to run in `.env`, then pull and recreate:
 
 ```sh
-./merge-env.sh
+# in .env:  STACK_VERSION=1.8.0
+docker compose pull
+docker compose up -d
 ```
 
-It appends any variable that `.env.example` has and your `.env` lacks
-(backing `.env` up to `.env.bak` first), prints exactly what it added, and
-never modifies existing lines — run it as often as you like. Review the
-added values (each is documented in `.env.example`; some are placeholders
-like `CLUSTER_NODE_NAME`), then `docker compose up -d --build --force-recreate`.
-Optional variables that ship commented out (e.g. `FREERADIUS_IMAGE`) are
-not copied — enable those by hand.
+To go back, set the version that ran before. Rules, clients and logs are in
+volumes, and stay.
+
+A release can add settings or change `docker-compose.yml`: its notes say so. Then
+download the new `docker-compose.yml`, `merge-env.sh` and `env.example` (save it
+as `.env.example`) into the same directory first. `sh merge-env.sh` appends each
+variable that your `.env` lacks, backs `.env` up to `.env.bak`, and never changes
+existing lines. Variables that are commented out are not copied.
+
+### Moving from a git clone (1.7.4 and older)
+
+**Stay in the same directory.** Compose names the volumes after it, so in another
+one the deployment starts with new, empty volumes.
+
+```sh
+git pull                    # or replace docker-compose.yml with that of the release
+docker compose pull
+docker compose up -d
+```
+
+If you changed files in `freeradius/raddb/`, mount them again: they are part of
+the image now. `FREERADIUS_IMAGE` in `.env` no longer has an effect here.
+
+### Building the images yourself
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+```
 
 ## Authentication methods
 
@@ -184,15 +233,18 @@ docker compose run --rm freeradius radiusd -X   # full debug mode, foreground
 ## Repository layout
 
 ```
-docker-compose.yml            # the whole stack
+docker-compose.yml            # the whole stack, from the released images
+docker-compose.build.yml      # builds them from this repository instead
 .env.example                  # all settings, documented (copy to .env)
-merge-env.sh                  # after git pull: append new vars to your .env
-freeradius/raddb/             # config mounted over the image defaults
-  clients.conf                #   NAS clients ($ENV-driven)
-  mods-enabled/ldap           #   LDAP module ($ENV-driven)
-  sites-available/default     #   outer virtual server
-  sites-available/inner-tunnel#   EAP inner tunnel
-web/                          # radius-admin panel (Flask; compose builds it)
+merge-env.sh                  # when upgrading: append new vars to your .env
+freeradius/                   # the server image
+  raddb/clients.conf          #   includes the clients that the panel writes
+  raddb/mods-enabled/ldap     #   LDAP module ($ENV-driven)
+  raddb/sites-available/      #   outer virtual server and EAP inner tunnel
+web/                          # the admin panel image (Flask)
+  app/ctl.py                  #   the same from the command line, for the plugin
+majakka-plugin/               # the Majakka plugin
+tests/                        # unit tests, and a smoke test with real containers
 CLAUDE.md                     # project context for AI-assisted development
 ```
 
@@ -201,6 +253,8 @@ CLAUDE.md                     # project context for AI-assisted development
 - `.env` holds all secrets and is git-ignored; only `.env.example` (safe
   placeholders) is committed. Client shared secrets live in the
   `admin-data`/`radius-clients` volumes, not `.env`.
+- Whoever may run `docker` on the host can read and change everything here,
+  without a login to the panel.
 - In the Clients tab, restrict each profile's CIDRs to your NAS subnets and
   replace the seeded default profile (`0.0.0.0/0`, secret `testing123`) before
   exposing the server.
@@ -212,9 +266,8 @@ CLAUDE.md                     # project context for AI-assisted development
 - Manage the group gate from the admin panel (NAS clients are now managed in
   the Clients tab)
 - Add read-only user group and necessary RBAC
-- Package into simpler form not requiring --build for deployment/refresh
 - Colorize the log level in logs output to visually separate the columns and also make error logs more noticable
 
 ## License
 
-TBD
+[GPL-2.0](LICENSE)

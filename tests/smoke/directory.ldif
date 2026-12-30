@@ -1,0 +1,31 @@
+dn: ou=people,dc=example,dc=org
+objectClass: organizationalUnit
+ou: people
+
+dn: ou=groups,dc=example,dc=org
+objectClass: organizationalUnit
+ou: groups
+
+dn: uid=alice,ou=people,dc=example,dc=org
+objectClass: inetOrgPerson
+uid: alice
+cn: Alice
+sn: Alice
+userPassword: alice-password
+
+dn: uid=bob,ou=people,dc=example,dc=org
+objectClass: inetOrgPerson
+uid: bob
+cn: Bob
+sn: Bob
+userPassword: bob-password
+
+dn: cn=radius-users,ou=groups,dc=example,dc=org
+objectClass: groupOfNames
+cn: radius-users
+member: uid=alice,ou=people,dc=example,dc=org
+
+dn: cn=radius-admins,ou=groups,dc=example,dc=org
+objectClass: groupOfNames
+cn: radius-admins
+member: uid=alice,ou=people,dc=example,dc=org

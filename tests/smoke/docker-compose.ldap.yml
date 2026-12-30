@@ -1,0 +1,11 @@
+# A throwaway directory for the smoke test. Not part of the stack.
+services:
+  ldap:
+    image: osixia/openldap:1.5.0
+    command: --copy-service --loglevel warning
+    environment:
+      LDAP_DOMAIN: example.org
+      LDAP_ADMIN_PASSWORD: admin-password
+      LDAP_TLS: "false"
+    volumes:
+      - ./directory.ldif:/container/service/slapd/assets/config/bootstrap/ldif/custom/50-directory.ldif:ro

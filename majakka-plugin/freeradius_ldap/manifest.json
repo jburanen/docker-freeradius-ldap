@@ -1,0 +1,264 @@
+{
+  "id": "freeradius_ldap",
+  "short_name": "freeradius-ldap",
+  "long_name": "FreeRADIUS LDAP",
+  "icon": "<circle cx=\"7\" cy=\"15\" r=\"4\"/><path d=\"M10 12l5-5M13 9l2.5 2.5\"/><path d=\"M16 3a6 6 0 0 1 5 5M15.5 6.5a3 3 0 0 1 2 2\"/>",
+  "version": "1.8.0",
+  "description": "Controls deployments of docker-freeradius-ldap, alone or in clusters: their RADIUS clients and attribute rules, restarts, upgrades and logs.",
+  "capabilities": [
+    "authentication",
+    "containers"
+  ],
+  "author": "jburanen",
+  "homepage": "https://github.com/jburanen/docker-freeradius-ldap",
+  "source_url": "https://github.com/jburanen/docker-freeradius-ldap/tree/main/majakka-plugin/freeradius_ldap",
+  "panels": [
+    {
+      "id": "instances",
+      "title": "Instances",
+      "description": "Each deployment, whether RADIUS runs, and what is not applied yet or differs in its cluster.",
+      "min_width": 600,
+      "width": 12.0,
+      "height": 7.0,
+      "refresh_seconds": 60,
+      "actions": [
+        "refresh",
+        "apply_clients",
+        "apply_rules",
+        "copy",
+        "restart",
+        "upgrade"
+      ],
+      "shares": [
+        "group"
+      ],
+      "kind": "table"
+    },
+    {
+      "id": "clients",
+      "title": "Client profiles",
+      "description": "The devices that may ask RADIUS, on all instances.",
+      "min_width": 480,
+      "width": 12.0,
+      "height": 6.0,
+      "shares": [
+        "group"
+      ],
+      "kind": "table"
+    },
+    {
+      "id": "rules",
+      "title": "Attribute rules",
+      "description": "What members of a group get from RADIUS, on all instances.",
+      "min_width": 480,
+      "width": 12.0,
+      "height": 6.0,
+      "shares": [
+        "group"
+      ],
+      "kind": "table"
+    },
+    {
+      "id": "host",
+      "title": "Deployment",
+      "width": 12.0,
+      "height": 6.0,
+      "actions": [
+        "refresh",
+        "apply_clients",
+        "apply_rules",
+        "restart"
+      ],
+      "per_host": true,
+      "kind": "text"
+    },
+    {
+      "id": "log",
+      "title": "Logs",
+      "width": 12.0,
+      "height": 9.0,
+      "actions": [
+        "read_log"
+      ],
+      "per_host": true,
+      "kind": "text"
+    }
+  ],
+  "widgets": [
+    {
+      "id": "down",
+      "title": "RADIUS down",
+      "description": "Instances where RADIUS does not run, or that could not be read.",
+      "usual": true
+    },
+    {
+      "id": "pending",
+      "title": "Not applied",
+      "description": "Instances with saved changes that are not applied.",
+      "usual": true
+    }
+  ],
+  "drawers": [
+    {
+      "id": "add_client",
+      "title": "Add a client profile",
+      "columns": 2,
+      "actions": [
+        "save_client"
+      ],
+      "button": "Add Client Profile"
+    },
+    {
+      "id": "add_rule",
+      "title": "Add an attribute rule",
+      "columns": 2,
+      "actions": [
+        "save_rule"
+      ],
+      "button": "Add Rule"
+    },
+    {
+      "id": "client",
+      "title": "Client profile",
+      "columns": 2,
+      "actions": [
+        "save_client",
+        "delete_client"
+      ]
+    },
+    {
+      "id": "rule",
+      "title": "Attribute rule",
+      "columns": 2,
+      "actions": [
+        "save_rule",
+        "delete_rule"
+      ]
+    },
+    {
+      "id": "settings",
+      "title": "Settings",
+      "actions": [
+        "save_host"
+      ],
+      "host_settings": true
+    }
+  ],
+  "actions": [
+    {
+      "short_name": "refresh",
+      "name": "Read deployments",
+      "description": "Read the clients, rules and state of the deployment on each host.",
+      "uses_hosts": true,
+      "workflow": true,
+      "timeout_seconds": 180,
+      "reads_only": true
+    },
+    {
+      "short_name": "apply_clients",
+      "name": "Apply client profiles",
+      "description": "Put the saved client profiles into effect. That restarts RADIUS for a second or two, one member of a cluster at a time. If it does not start with them, those of before are put back.",
+      "uses_hosts": true,
+      "workflow": true
+    },
+    {
+      "short_name": "apply_rules",
+      "name": "Apply attribute rules",
+      "description": "Put the saved attribute rules into effect, without a restart.",
+      "uses_hosts": true,
+      "workflow": true
+    },
+    {
+      "short_name": "copy",
+      "name": "Copy a configuration",
+      "description": "Replace all client profiles or attribute rules with those of another instance.",
+      "uses_hosts": true,
+      "workflow": true,
+      "inputs": [
+        {
+          "name": "source",
+          "label": "Copy from",
+          "help": "The name of the host with the instance to copy.",
+          "required": true,
+          "suggest": "plugin"
+        },
+        {
+          "name": "clients",
+          "label": "Client profiles",
+          "type": "bool",
+          "default": true
+        },
+        {
+          "name": "rules",
+          "label": "Attribute rules",
+          "type": "bool",
+          "default": true
+        },
+        {
+          "name": "apply",
+          "label": "Apply them too",
+          "type": "bool",
+          "default": true
+        }
+      ]
+    },
+    {
+      "short_name": "restart",
+      "name": "Restart RADIUS",
+      "description": "Restart the RADIUS server, not its container, one member of a cluster at a time.",
+      "uses_hosts": true,
+      "workflow": true
+    },
+    {
+      "short_name": "upgrade",
+      "name": "Set the version",
+      "description": "Pull a release and create the containers again, one member of a cluster at a time. If RADIUS does not run after it, the version of before is put back.",
+      "uses_hosts": true,
+      "workflow": true,
+      "inputs": [
+        {
+          "name": "version",
+          "label": "Version",
+          "help": "A release of docker-freeradius-ldap, 1.8.0 or newer.",
+          "placeholder": "1.8.0",
+          "required": true,
+          "max_length": 20
+        }
+      ],
+      "timeout_seconds": 7200,
+      "patches": true
+    },
+    {
+      "short_name": "read_log",
+      "name": "Read a log",
+      "reads_only": true
+    },
+    {
+      "short_name": "save_client",
+      "name": "Save a client profile"
+    },
+    {
+      "short_name": "delete_client",
+      "name": "Delete a client profile"
+    },
+    {
+      "short_name": "save_rule",
+      "name": "Save an attribute rule"
+    },
+    {
+      "short_name": "delete_rule",
+      "name": "Delete an attribute rule"
+    },
+    {
+      "short_name": "save_host",
+      "name": "Save the settings of a host"
+    }
+  ],
+  "sidebar": true,
+  "uses_hosts": true,
+  "refresh": {
+    "action": "refresh"
+  },
+  "default_tag": "freeradius",
+  "api_version": "9.10"
+}

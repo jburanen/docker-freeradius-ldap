@@ -1,0 +1,58 @@
+# Push a tag such as v1.8.0 to release the version in ADMIN_VERSION.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: The tag, the panel and the compose file have the same version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          grep -qxF "ADMIN_VERSION = \"$version\"" web/app/app.py
+          test "$(grep -cF "\${STACK_VERSION:-$version}" docker-compose.yml)" = 2
+
+  ci:
+    needs: version
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      packages: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 tests/smoke/smoke.py build
+      # Again, so that exactly these images were tested.
+      - run: python3 tests/smoke/smoke.py fresh
+      - run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Push the images
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          for image in ghcr.io/jburanen/freeradius-ldap ghcr.io/jburanen/freeradius-ldap-admin; do
+            for tag in "$version" "${version%.*}" latest; do
+              docker tag "$image:$version" "$image:$tag"
+              docker push -q "$image:$tag"
+            done
+          done
+      - name: Create the release
+        run: |
+          mkdir dist
+          cp docker-compose.yml merge-env.sh dist/
+          # GitHub renames files that start with a dot.
+          cp .env.example dist/env.example
+          tar czf dist/majakka-freeradius-ldap.tgz -C majakka-plugin freeradius_ldap
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes \
+            --title "$GITHUB_REF_NAME"

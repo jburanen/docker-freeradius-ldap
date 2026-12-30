@@ -1,5 +1,6 @@
 #!/bin/sh
-# Merge new variables from .env.example into .env after a git pull.
+# Merge new variables from .env.example into .env when upgrading: put the
+# .env.example of the new release next to this script first.
 #
 # Appends any VAR=value line that .env.example has and .env lacks; existing
 # lines in .env are never modified, so your customizations are safe.
@@ -35,4 +36,4 @@ printf '%s\n' "$missing" | sed 's/^/  /'
 echo
 echo "Each variable is documented in .env.example -- review the values you"
 echo "just inherited (some are placeholders), then apply with:"
-echo "  docker compose up -d --build --force-recreate"
+echo "  docker compose up -d --force-recreate"

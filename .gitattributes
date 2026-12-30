@@ -21,3 +21,8 @@ web/** text eol=lf
 *.jpeg binary
 *.gif binary
 *.webp binary
+
+tests/** text eol=lf
+majakka-plugin/** text eol=lf
+.github/** text eol=lf
+.dockerignore text eol=lf
