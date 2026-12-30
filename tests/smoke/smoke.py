@@ -50,7 +50,7 @@ def expect(what, condition, detail=""):
     step(f"ok: {what}")
 
 
-def until(what, check, timeout=60):
+def until(what, check, timeout=60, detail=lambda: ""):
     end = time.monotonic() + timeout
     while True:
         try:
@@ -59,7 +59,7 @@ def until(what, check, timeout=60):
         except (OSError, ValueError, KeyError):
             pass
         if time.monotonic() > end:
-            raise SystemExit(f"FAILED: timed out waiting for {what}")
+            raise SystemExit(f"FAILED: timed out waiting for {what}\n{detail()}")
         time.sleep(0.5)
 
 
@@ -108,7 +108,8 @@ class Stack:
         ).stdout.count("dn: uid=bob"))
         until("the panel", lambda: urllib.request.urlopen("http://127.0.0.1:8080/login").status)
         # Seeding the first client restarts radiusd: wait until it answers.
-        until("radiusd", lambda: "Access-" in self.auth("alice", "alice-password"))
+        until("radiusd", lambda: "Access-" in self.auth("alice", "alice-password"),
+              30, lambda: self.auth("alice", "alice-password"))
 
     def auth(self, user, password, secret="testing123"):
         r = sh("docker", "exec", "freeradius", "radtest", user, password, "127.0.0.1", "0",
