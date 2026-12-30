@@ -338,7 +338,8 @@ async def test_panel_buttons(world):
 async def test_log(world):
     world.add("a")
     app = world.hosts["a"].app
-    pathlib.Path(app.LOG_FILES["freeradius"]["path"]).write_text("Ready to process requests\n")
+    log = pathlib.Path(app.LOG_FILES["freeradius"]["path"])
+    log.write_text("Ready to process requests\n")  # noqa: ASYNC240 - a test
     params = {"host": "id/a", "log": "freeradius"}
     assert (await world.plugin.panel_action("log", "read_log", params)).ok
     assert "Ready to process" in shown(await world.plugin.panel_view("log", params))
