@@ -112,7 +112,7 @@ class Stack:
               30, lambda: self.auth("alice", "alice-password"))
 
     def auth(self, user, password, secret="testing123"):
-        r = sh("docker", "exec", "freeradius", "radtest", user, password, "127.0.0.1", "0",
+        r = sh("docker", "exec", "freeradius", "/opt/bin/radtest", user, password, "127.0.0.1", "0",
                secret, check=False, timeout=60)
         return r.stdout + r.stderr
 
@@ -144,6 +144,9 @@ def fresh(stack):
     stack.compose("up", "-d")
     stack.ready()
 
+    r = stack.compose("exec", "-T", "freeradius", "radtest", "alice", "alice-password",
+                      "localhost", "0", "testing123", check=False)
+    expect("radtest as in the README", accepted(r.stdout), r.stdout + r.stderr)
     r = stack.compose("run", "--rm", "--no-deps", "-T", "freeradius", "radiusd", "-XC", check=False)
     expect("radiusd -XC", "Configuration appears to be OK" in r.stdout, r.stdout[-3000:])
     s = stack.ctl("status")

@@ -10,6 +10,10 @@ FROM ${FREERADIUS_IMAGE}
 # /etc/raddb is a symlink to /opt/etc/raddb in the official image.
 COPY raddb/ /opt/etc/raddb/
 COPY --chmod=755 radius-supervisor.sh /usr/local/bin/radius-supervisor
+# The official entrypoint sets this, but `docker compose exec freeradius
+# radtest ...` does not go through it.
+ENV PATH=/opt/sbin:/opt/bin:$PATH
+
 RUN mkdir -p /opt/etc/raddb/clients-generated /logs
 
 LABEL org.opencontainers.image.title="freeradius-ldap" \
