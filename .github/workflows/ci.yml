@@ -19,7 +19,7 @@ jobs:
           python-version: "3.12"
       - run: pip install -q flask==3.0.3 ldap3==2.9.1 waitress==3.0.2 pytest
       - run: pytest -q tests/unit
-      - run: shellcheck freeradius/radius-supervisor.sh merge-env.sh
+      - run: shellcheck freeradius/radius-supervisor.sh merge-env.sh scripts/deploy-dev.sh
 
   plugin:
     runs-on: ubuntu-latest

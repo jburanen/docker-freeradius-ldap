@@ -50,5 +50,8 @@ venv/
 .DS_Store
 Thumbs.db
 
+# Where scripts/deploy-dev.sh deploys to
+deploy/dev-host.env
+
 # Claude Code local settings
 .claude/settings.local.json

@@ -267,6 +267,12 @@ Docker, so container changes are first tested there. Not covered: Active
 Directory. After changes to LDAP or auth, radtest a known account against a real
 one.
 
+## Development host
+
+`scripts/deploy-dev.sh [commit]` deploys a pushed commit to the host in
+`deploy/dev-host.env` (git-ignored: never commit its name), checks the panel and
+RADIUS, and goes back to the previous version if a check fails.
+
 ## Releasing
 
 Set the version in `ADMIN_VERSION`, both `STACK_VERSION` defaults in
