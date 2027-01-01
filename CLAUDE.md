@@ -20,7 +20,8 @@ custom RADIUS reply attributes.
   `.env.example` instead and document it there. Exception: RADIUS **clients**
   (NAS devices) are managed in the panel's Clients tab and rendered into
   `clients.conf` on a shared volume, not driven by `.env`.
-- Secrets live only in `.env` (git- and claude-ignored). `.env.example`
+- Secrets live only in `.env` (in `.gitignore`, and denied to Claude in
+  `.claude/settings.json`: a `.claudeignore` has no effect). `.env.example`
   carries safe placeholders and is the single source of documentation for
   every variable.
 
@@ -262,9 +263,8 @@ docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build  
   only run it in CI or on a Docker host without a deployment.
 - `majakka-plugin/tests`: needs Majakka installed (`pip install -e` of a clone).
 
-CI runs all of them. The Windows machine this repo is developed on has no
-Docker, so container changes are first tested there. Not covered: Active
-Directory. After changes to LDAP or auth, radtest a known account against a real
+CI runs all of them. With Docker Desktop, the smoke tests also run on Windows
+(set `PYTHONUTF8=1`), one at a time. Not covered: Active Directory. After changes to LDAP or auth, radtest a known account against a real
 one.
 
 ## Development host

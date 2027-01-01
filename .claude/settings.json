@@ -8,13 +8,19 @@
       "Bash(docker images:*)",
       "Bash(git status:*)",
       "Bash(git diff:*)",
-      "Read(.env.*)",
       "Bash(git log:*)"
     ],
     "deny": [
       "Read(.env)",
+      "Read(.env.*)",
+      "Read(!.env.example)",
       "Read(./secrets/**)",
-      "Read(./certs/**)"
+      "Read(./certs/**)",
+      "Read(*.pem)",
+      "Read(*.key)",
+      "Read(*.p12)",
+      "Read(*.pfx)",
+      "Read(./deploy/*.env)"
     ]
   }
 }
