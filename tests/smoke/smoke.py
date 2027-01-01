@@ -22,6 +22,7 @@ import tempfile
 import time
 import urllib.parse
 import urllib.request
+import uuid
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 HERE = ROOT / "tests" / "smoke"
@@ -339,7 +340,10 @@ def upgrade(stack, old):
 def main(what, *args):
     if what == "build":
         return build()
-    with tempfile.TemporaryDirectory(prefix="radius-smoke-") as folder:
+    with tempfile.TemporaryDirectory() as temp:
+        # Compose names images after the folder, and not every random name is valid there.
+        folder = pathlib.Path(temp, f"radius-smoke-{uuid.uuid4().hex[:8]}")
+        folder.mkdir()
         stack = Stack(folder)
         try:
             {"fresh": fresh, "upgrade": upgrade, "headless": headless, "switch": switch}[what](stack, *args)
