@@ -92,7 +92,7 @@ class Stack:
                   "docker-compose.ldap.yml", *args, cwd=self.folder, **kw)
 
     def ctl(self, command, fails=False, **req):
-        r = sh("docker", "exec", "-i", "radius-admin", "python", "/app/ctl.py", command,
+        r = sh("docker", "exec", "-i", "freeradius-admin", "python", "/app/ctl.py", command,
                stdin=json.dumps(req), check=False)
         try:
             answer = json.loads(r.stdout)
@@ -123,11 +123,11 @@ class Stack:
         until("the panel", lambda: urllib.request.urlopen("http://127.0.0.1:8080/login").status)
 
     def no_panel(self):
-        ports = sh("docker", "port", "radius-admin").stdout
+        ports = sh("docker", "port", "freeradius-admin").stdout
         expect("no port is published", not ports.strip(), ports)
         code = ("import socket; s = socket.socket(); s.settimeout(3); "
                 "print(s.connect_ex(('127.0.0.1', 8080)))")
-        r = sh("docker", "exec", "radius-admin", "python", "-c", code)
+        r = sh("docker", "exec", "freeradius-admin", "python", "-c", code)
         expect("nothing listens in the container", r.stdout.strip() == "111", r.stdout)  # refused
         expect("the status says so", self.ctl("status")["ui"] is False)
 
@@ -270,10 +270,10 @@ def headless(stack):
 
     # Logs are looked at when it starts, and then each minute: do not wait for that.
     big = "open('/logs/radius.log', 'ab').write(b'x' * (11 << 20))"
-    sh("docker", "exec", "radius-admin", "python", "-c", big)
+    sh("docker", "exec", "freeradius-admin", "python", "-c", big)
     stack.compose("up", "-d", "--force-recreate")
     until("the rotation of the logs", lambda: not sh(
-        "docker", "exec", "radius-admin", "test", "-s", "/logs/radius.log.1",
+        "docker", "exec", "freeradius-admin", "test", "-s", "/logs/radius.log.1",
         check=False).returncode, 30)
     step("ok: logs are rotated")
     until("the instance again", lambda: stack.ctl("status")["running"])
@@ -290,7 +290,7 @@ def switch(stack):
     expect("it has a panel", stack.ctl("status")["ui"] is True)
     configure(stack, "first-secret")
     queue = {"pending": {"http://192.0.2.1:8080": {"rules": {"payload": []}}}}
-    sh("docker", "exec", "-i", "radius-admin", "sh", "-c", "cat > /data/pending.json",
+    sh("docker", "exec", "-i", "freeradius-admin", "sh", "-c", "cat > /data/pending.json",
        stdin=json.dumps(queue))
     before, server = stack.ctl("export", secrets=True), container("freeradius")
 
@@ -328,13 +328,21 @@ def upgrade(stack, old):
     # which its FreeRADIUS refuses. The new version has it in the image.
     stack.ready(radius=sys.platform != "win32")
     before = sh("docker", "exec", "radius-admin", "cat", "/data/clients.json").stdout
+    project = sh("docker", "inspect", "-f",
+                 '{{index .Config.Labels "com.docker.compose.project"}}', "freeradius").stdout.strip()
+    expect("the old project has another name", project not in ("", "freeradius-ldap"), project)
+    with (stack.folder / ".env").open("a") as f:  # as the README says
+        f.write(f"\nCOMPOSE_PROJECT_NAME={project}\n")
     shutil.copy(ROOT / "docker-compose.yml", stack.folder)
     stack.compose("up", "-d")
     s = until("the new version", lambda: stack.ctl("status"))
     expect("runs the new version", s["version"] == VERSION and s["running"], s)
-    after = sh("docker", "exec", "radius-admin", "cat", "/data/clients.json").stdout
+    after = sh("docker", "exec", "freeradius-admin", "cat", "/data/clients.json").stdout
     expect("the clients are still there", before == after and '"id"' in after)
     until("RADIUS", lambda: accepted(stack.auth("alice", "alice-password")))
+    names = sh("docker", "ps", "-a", "--format", "{{.Names}}").stdout.split()
+    expect("the panel container has only its new name",
+           "freeradius-admin" in names and "radius-admin" not in names, names)
 
 
 def main(what, *args):

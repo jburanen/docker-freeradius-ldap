@@ -1,6 +1,6 @@
 """Manage this instance from the Docker host, without the web panel:
 
-    docker exec -i radius-admin python /app/ctl.py <command> < request.json
+    docker exec -i freeradius-admin python /app/ctl.py <command> < request.json
 
 The Majakka plugin (majakka-plugin/ in the repository) uses this over SSH. There
 is no login: whoever may run `docker exec` is root on the host already.

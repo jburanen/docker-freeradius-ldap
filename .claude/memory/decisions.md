@@ -13,6 +13,19 @@ rejected.
 **Rejected alternatives:** ...
 ```
 
+## 2027-01-01 — Fixed project name, and the panel container is freeradius-admin
+**Decided:** `name: freeradius-ldap` and the container names `freeradius` and
+`freeradius-admin` in all three compose files. The service is still
+`radius-admin`. Deployments of 1.8.1 and older put their project name in `.env`
+as `COMPOSE_PROJECT_NAME`, which takes precedence, and so keep their volumes.
+Replaces the earlier rule never to set a project name.
+
+## 2027-01-01 — Repository renamed from docker-freeradius-ldap to freeradius-ldap
+**Decided:** the name that the images, the plugin and the README already used.
+Existing directories, Compose projects and volumes keep the old name: renaming
+those would start with empty volumes. Never create a repository with the old
+name again: GitHub redirects the old links only as long as there is none.
+
 ## 2027-01-01 — Headless mode: radius-admin without its web panel
 **Decided:** `RADIUS_ADMIN_UI=off` in the same image and container, set by a
 second compose file that replaces docker-compose.yml (same services, containers

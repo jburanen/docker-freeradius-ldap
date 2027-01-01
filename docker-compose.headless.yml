@@ -4,11 +4,16 @@
 #   docker compose up -d
 #
 # To switch an existing deployment to this or back, only replace its
-# docker-compose.yml, in the same directory: Compose names the volumes after it.
+# docker-compose.yml. Compose names the volumes after the project name below. A
+# deployment of 1.8.1 or older has another one: BEFORE you replace its compose
+# file with this one, set COMPOSE_PROJECT_NAME in .env (see .env.example), or it
+# does not find its rules and clients.
 # Apart from the panel it must stay the same as the other file (there is a test).
 #
 # Upgrading: set STACK_VERSION in .env, then `docker compose pull` and
 # `docker compose up -d`.
+name: freeradius-ldap
+
 services:
   freeradius:
     image: ghcr.io/jburanen/freeradius-ldap:${STACK_VERSION:-1.8.1}
@@ -37,7 +42,7 @@ services:
   # panel. It needs none of the settings of the panel, such as ADMIN_GROUP.
   radius-admin:
     image: ghcr.io/jburanen/freeradius-ldap-admin:${STACK_VERSION:-1.8.1}
-    container_name: radius-admin
+    container_name: freeradius-admin
     env_file: .env
     environment:
       RADIUS_ADMIN_UI: "off"

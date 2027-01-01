@@ -18,7 +18,7 @@ RUN mkdir -p /opt/etc/raddb/clients-generated /logs
 
 LABEL org.opencontainers.image.title="freeradius-ldap" \
       org.opencontainers.image.description="FreeRADIUS backed by LDAP / Active Directory" \
-      org.opencontainers.image.source="https://github.com/jburanen/docker-freeradius-ldap" \
+      org.opencontainers.image.source="https://github.com/jburanen/freeradius-ldap" \
       org.opencontainers.image.licenses="GPL-2.0-only" \
       io.github.jburanen.freeradius-ldap.role="server"
 

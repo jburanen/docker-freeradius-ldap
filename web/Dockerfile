@@ -19,8 +19,8 @@ ENV RADIUS_ADMIN_COMMIT=${COMMIT}
 
 # The Majakka plugin finds the panel's container by the role label.
 LABEL org.opencontainers.image.title="freeradius-ldap-admin" \
-      org.opencontainers.image.description="Web admin panel for docker-freeradius-ldap" \
-      org.opencontainers.image.source="https://github.com/jburanen/docker-freeradius-ldap" \
+      org.opencontainers.image.description="Web admin panel for freeradius-ldap" \
+      org.opencontainers.image.source="https://github.com/jburanen/freeradius-ldap" \
       org.opencontainers.image.licenses="GPL-2.0-only" \
       io.github.jburanen.freeradius-ldap.role="admin"
 

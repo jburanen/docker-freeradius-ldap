@@ -2,15 +2,19 @@
 #   docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 # To show the commit as the build number in the panel, run it with
 # COMMIT=$(git describe --always --dirty --exclude '*') before it.
+name: freeradius-ldap
+
 services:
   freeradius:
     image: freeradius-ldap:dev
+    container_name: freeradius
     build:
       context: ./freeradius
       args:
         FREERADIUS_IMAGE: ${FREERADIUS_IMAGE:-freeradius/freeradius-server:3.2.7-alpine}
   radius-admin:
     image: freeradius-ldap-admin:dev
+    container_name: freeradius-admin
     build:
       context: ./web
       args:

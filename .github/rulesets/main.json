@@ -2,7 +2,7 @@
   "name": "main: CI must pass",
   "target": "branch",
   "source_type": "Repository",
-  "source": "jburanen/docker-freeradius-ldap",
+  "source": "jburanen/freeradius-ldap",
   "enforcement": "active",
   "conditions": {
     "ref_name": {

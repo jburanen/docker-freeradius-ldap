@@ -33,7 +33,7 @@ FIRST_CLIENT = (
 )
 _EMPTY = (
     "No instances yet. On the Hosts page, choose this plugin on each Docker host that runs "
-    "docker-freeradius-ldap, or give it the tag freeradius."
+    "freeradius-ldap, or give it the tag freeradius."
 )
 
 

@@ -1,4 +1,4 @@
-# docker-freeradius-ldap
+# freeradius-ldap
 
 A Docker-deployed [FreeRADIUS](https://freeradius.org/) server backed by an
 LDAP or Active Directory user database, with a web admin panel for managing
@@ -9,6 +9,9 @@ pulls two prebuilt images, and everything specific to your site comes from
 [Majakka plugin](#majakka-plugin) manages any number of them from one place,
 also [without the web panel](#with-or-without-the-web-panel).
 
+This is an independent project, not a part of FreeRADIUS. Until version 1.8.1 its
+repository was called `docker-freeradius-ldap`.
+
 ## Quick start
 
 You need Docker with Compose 2.17 or newer, on a 64-bit Intel or AMD (amd64)
@@ -16,7 +19,7 @@ Linux host. No clone of this repository is needed, only two files:
 
 ```sh
 mkdir freeradius-ldap && cd freeradius-ldap
-base=https://github.com/jburanen/docker-freeradius-ldap/releases/latest/download
+base=https://github.com/jburanen/freeradius-ldap/releases/latest/download
 curl -fLO $base/docker-compose.yml
 curl -fL -o .env $base/env.example
 chmod 600 .env
@@ -67,10 +70,11 @@ Then add its Docker host to Majakka, and **replace the client profile of the
 first run**: it accepts any address (`0.0.0.0/0`) with the secret `testing123`.
 The plugin warns until that is changed and applied.
 
-**To switch an existing deployment**, in either direction, replace its
+**To switch an existing deployment** (if it was made with version 1.8.1 or older,
+first [keep its project name](#upgrading-from-181-or-older)), in either direction, replace its
 `docker-compose.yml` with the other file, **in the same directory**, and run
 `docker compose up -d`. The rules, clients and logs stay, and RADIUS keeps
-running: only the `radius-admin` container is created again.
+running: only the `freeradius-admin` container is created again.
 
 Before you switch the members of a cluster to headless:
 
@@ -95,7 +99,7 @@ Without Majakka, the same tool works on the Docker host itself, with JSON in and
 out. [Its source](web/app/ctl.py) describes the commands:
 
 ```sh
-docker exec -i radius-admin python /app/ctl.py status
+docker exec -i freeradius-admin python /app/ctl.py status
 ```
 
 ## Admin panel
@@ -193,7 +197,7 @@ Docker hosts, so the deployments need no extra port or key, and it needs
 version 1.8.0 or newer of them. It shows the name of the Majakka user in their
 logs, such as `alice (Majakka)`. On the **Plugins** page of Majakka, import
 `majakka-freeradius-ldap.tgz` from the
-[latest release](https://github.com/jburanen/docker-freeradius-ldap/releases/latest).
+[latest release](https://github.com/jburanen/freeradius-ldap/releases/latest).
 
 ## How it works
 
@@ -257,12 +261,34 @@ as `.env.example`) into the same directory first. `sh merge-env.sh` appends each
 variable that your `.env` lacks, backs `.env` up to `.env.bak`, and never changes
 existing lines. Variables that are commented out are not copied.
 
-### Moving from a git clone (1.7.4 and older)
+### Upgrading from 1.8.1 or older
 
-**Stay in the same directory.** Compose names the volumes after it, so in another
-one the deployment starts with new, empty volumes.
+The compose files of newer versions set the project name `freeradius-ldap`.
+Before, it was the name of the directory, and Compose names the volumes after
+it. **Before you replace the compose file**, and while the old version still
+runs, write the existing name to `.env`:
 
 ```sh
+project=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' freeradius)
+printf '\nCOMPOSE_PROJECT_NAME=%s\n' "$project" >> .env
+```
+
+Keep that line. Without it, `docker compose up -d` stops because the container
+name `freeradius` is in use, or, if the old containers were removed, starts with
+new, empty volumes. The old volumes are still there then: run
+`docker compose down`, add the line, and run `docker compose up -d` again.
+
+The container of the admin panel is now called `freeradius-admin`. It was
+`radius-admin`: change that in your own scripts. The service in the compose file
+is still `radius-admin`.
+
+### Moving from a git clone (1.7.4 and older)
+
+First [keep the project name](#upgrading-from-181-or-older). Then, in the same
+directory:
+
+```sh
+git remote set-url origin https://github.com/jburanen/freeradius-ldap.git
 git pull                    # or replace docker-compose.yml with that of the release
 docker compose pull
 docker compose up -d

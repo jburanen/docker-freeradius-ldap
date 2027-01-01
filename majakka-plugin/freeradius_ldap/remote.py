@@ -1,8 +1,9 @@
 """The Docker host: finding the containers, and asking the management tool in radius-admin. That
 container is called the panel here, also if it runs without its web panel.
 
-Everything goes through ``docker exec -i radius-admin python /app/ctl.py``, over SSH: the request is
-JSON on stdin, as others on the host can see a command, and it can have RADIUS secrets in it.
+Everything goes through ``docker exec -i freeradius-admin python /app/ctl.py``, over SSH (the
+container was radius-admin in 1.8.1 and older; a label finds both): the request is JSON on
+stdin, as others on the host can see a command, and it can have RADIUS secrets in it.
 """
 
 from __future__ import annotations
@@ -65,7 +66,7 @@ def parse_containers(text: str) -> list[Container]:
         if not line.startswith("@@") or len(fields) != len(_FIELDS):
             continue
         name, state, role, project, folder, files = fields
-        if role or name == "radius-admin":
+        if role or name == "radius-admin":  # its name when there was no label yet
             paths = tuple(f for f in files.split(",") if f)
             found.append(Container(name, state, role, project, folder, paths))
     return found
@@ -76,7 +77,7 @@ def panel_of(containers: list[Container]) -> Container:
     if not panels:
         if any(c.name == "radius-admin" for c in containers):
             raise RemoteError(TOO_OLD)
-        raise RemoteError("There is no container of docker-freeradius-ldap on this host.")
+        raise RemoteError("There is no container of freeradius-ldap on this host.")
     if len(panels) > 1:
         raise RemoteError("There is more than one deployment on this host. One is supported.")
     if panels[0].state != "running":
