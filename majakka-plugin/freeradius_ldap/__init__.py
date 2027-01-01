@@ -88,7 +88,7 @@ class FreeradiusLdapPlugin(Plugin):
         '<path stroke-width="2.8" d="M6.2 9.8a3.6 3.6 0 0 1-3.6 3.6M17.8 9.8a3.6 3.6 0 0 0 3.6 3.6'
         "M6.4 14.4a3.7 3.7 0 0 1-3.7 3.7M17.6 14.4a3.7 3.7 0 0 0 3.7 3.7"
         'M8.1 16v4.6M12 16v5.4M15.9 16v4.6"/>',
-        version="1.8.1",
+        version="1.9.0",
         api_version="9.17",
         description="Controls deployments of freeradius-ldap, alone or in clusters: their "
         "RADIUS clients and attribute rules, restarts, upgrades and logs.",

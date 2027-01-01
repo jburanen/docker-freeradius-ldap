@@ -30,7 +30,7 @@ log = logging.getLogger("radius-admin")
 
 # Shown in the panel's footer. The release version of the whole stack: the release
 # workflow refuses a git tag that differs from it.
-ADMIN_VERSION = "1.8.1"
+ADMIN_VERSION = "1.9.0"
 
 
 def env(name, default=None, required=False):

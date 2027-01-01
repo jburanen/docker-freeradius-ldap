@@ -10,7 +10,7 @@ name: freeradius-ldap
 
 services:
   freeradius:
-    image: ghcr.io/jburanen/freeradius-ldap:${STACK_VERSION:-1.8.1}
+    image: ghcr.io/jburanen/freeradius-ldap:${STACK_VERSION:-1.9.0}
     container_name: freeradius
     env_file: .env
     ports:
@@ -36,7 +36,7 @@ services:
   # authenticates against the same LDAP as RADIUS, gated by ADMIN_GROUP
   # membership.
   radius-admin:
-    image: ghcr.io/jburanen/freeradius-ldap-admin:${STACK_VERSION:-1.8.1}
+    image: ghcr.io/jburanen/freeradius-ldap-admin:${STACK_VERSION:-1.9.0}
     container_name: freeradius-admin
     env_file: .env
     ports:
