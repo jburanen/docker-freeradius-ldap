@@ -9,6 +9,7 @@
     "authentication",
     "containers"
   ],
+  "api_version": "9.17",
   "author": "jburanen",
   "homepage": "https://github.com/jburanen/freeradius-ldap",
   "source_url": "https://github.com/jburanen/freeradius-ldap/tree/main/majakka-plugin/freeradius_ldap",
@@ -259,6 +260,5 @@
   "refresh": {
     "action": "refresh"
   },
-  "default_tag": "freeradius",
-  "api_version": "9.17"
+  "default_tag": "freeradius"
 }
