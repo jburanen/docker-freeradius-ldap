@@ -66,9 +66,9 @@ class DockerHost:
         self.host = Host(id=f"id/{name}", name=name, connection=Connection(address=name))
         self.ctl, self.app, self.trace = ctl, ctl.engine, trace
         self.version, self.offline, self.labelled = "1.8.0", False, True
-        self.docker_group = True
+        self.docker_group, self.says_mode = True, True
         self.bad_versions = set()
-        self.commands = []
+        self.commands, self.requests = [], []
 
     async def __aenter__(self):
         if self.offline:
@@ -96,12 +96,15 @@ class DockerHost:
             return Result("back\n")
         name = command.split()[-1]
         assert command == f"docker exec -i radius-admin python /app/ctl.py {name}"
+        self.requests.append(stdin.decode())
         if name in ("apply", "restart"):
             self.trace.append((self.host.name, name, json.loads(stdin).get("kind", "")))
         self.app.ADMIN_VERSION = self.version
         running = self.version not in self.bad_versions
         self.app.find_radiusd_pid = lambda: 42 if running else None
         answer = self.ctl.run(name, stdin.decode())
+        if name == "status" and not self.says_mode:  # before there was a mode
+            del answer["data"]["ui"], answer["data"]["first_client"]
         return Result(json.dumps(answer), exit_status=0 if answer["ok"] else 1)
 
 
@@ -109,6 +112,7 @@ class World:
     def __init__(self, folder, monkeypatch):
         self._folder, self._monkeypatch = folder, monkeypatch
         self.hosts, self.trace, self.jobs = {}, [], []
+        self.user = "alice"
         ctx = PluginContext(
             "freeradius_ldap",
             {},
@@ -118,12 +122,14 @@ class World:
             logger=MagicMock(),
             hosts=lambda: [h.host for h in self.hosts.values()],
             start_job=self._start_job,
+            current_user=lambda: self.user,
         )
         self.plugin = FreeradiusLdapPlugin(ctx)
 
-    def add(self, *names, cluster=False):
+    def add(self, *names, cluster=False, headless=False):
         for name in names:
             ctl = load_ctl(self._folder / name, name, self._monkeypatch)
+            ctl.engine.UI_ENABLED = not headless
             if cluster:
                 peers = [{"name": n, "url": f"http://{n}:8080"} for n in names if n != name]
                 ctl.engine.atomic_write(ctl.engine.PEERS_PATH, json.dumps({"peers": peers}))

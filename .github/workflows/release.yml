@@ -13,11 +13,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: The tag, the panel and the compose file have the same version
+      - name: The tag, the panel and the compose files have the same version
         run: |
           version="${GITHUB_REF_NAME#v}"
           grep -qxF "ADMIN_VERSION = \"$version\"" web/app/engine.py
-          test "$(grep -cF "\${STACK_VERSION:-$version}" docker-compose.yml)" = 2
+          for file in docker-compose.yml docker-compose.headless.yml; do
+            test "$(grep -cF "\${STACK_VERSION:-$version}" "$file")" = 2
+          done
 
   ci:
     needs: version
@@ -37,6 +39,7 @@ jobs:
       - run: python3 tests/smoke/smoke.py build
       # Again, so that exactly these images were tested.
       - run: python3 tests/smoke/smoke.py fresh
+      - run: python3 tests/smoke/smoke.py headless
       - run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
       - name: Push the images
         run: |
@@ -50,7 +53,7 @@ jobs:
       - name: Create the release
         run: |
           mkdir dist
-          cp docker-compose.yml merge-env.sh dist/
+          cp docker-compose.yml docker-compose.headless.yml merge-env.sh dist/
           # GitHub renames files that start with a dot.
           cp .env.example dist/env.example
           tar czf dist/majakka-freeradius-ldap.tgz -C majakka-plugin freeradius_ldap

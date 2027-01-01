@@ -54,6 +54,12 @@ AUTHORIZE_PATH = os.path.join(RADIUS_FILES_DIR, "authorize")
 # $-INCLUDEs it (see freeradius/raddb/clients.conf).
 CLIENTS_CONF_PATH = os.path.join(RADIUS_CLIENTS_DIR, "clients.conf")
 
+# Whether the web panel runs. Without it ("headless"), main.py only keeps the
+# files and logs in order, and ctl.py is the way to manage this instance. Only a
+# clear "off" counts: with a typing error the panel stays.
+UI_SETTING = (env("RADIUS_ADMIN_UI") or "on").strip().lower()
+UI_ENABLED = UI_SETTING not in ("off", "no", "false", "0")
+
 # What this instance is called in a cluster, and whether it is in one. Only its
 # status uses these here: the cluster itself is in sync.py. CLUSTER_NODE_URL is
 # how the other panels reach this one.
@@ -103,12 +109,16 @@ CLIENT_PROTOS = ("udp", "tcp", "*")
 
 # Out-of-box profile: the same values the four removed RADIUS_CLIENT_* env
 # vars used to seed. Written on first run; editable in the panel afterwards.
+FIRST_CIDR = "0.0.0.0/0"
+FIRST_SECRET = "testing123"
+
+
 def default_clients():
     return [{
         "id": uuid.uuid4().hex[:12],
         "name": "default",
-        "cidrs": ["0.0.0.0/0"],
-        "secret": "testing123",
+        "cidrs": [FIRST_CIDR],
+        "secret": FIRST_SECRET,
         "proto": "udp",
         "nas_type": "other",
         "require_message_authenticator": "yes",
@@ -336,6 +346,21 @@ def render_clients_conf(clients):
             lines.append(block)
         lines.append("")
     return "\n".join(lines) + "\n"
+
+
+def first_client_in_use():
+    """Whether any device can ask RADIUS with the secret that is in the README:
+    the client of the first run, whatever its name is now. Also if that was
+    changed but not applied, as the server then still has the old clients.conf."""
+    texts = [render_clients_conf(load_clients())]
+    try:
+        with open(CLIENTS_CONF_PATH, encoding="utf-8") as f:
+            texts.append(f.read())
+    except OSError:
+        pass  # nothing was applied yet
+    wanted = {f"ipaddr = {FIRST_CIDR}", f"secret = {_quote_secret(FIRST_SECRET)}"}
+    return any(wanted <= {line.strip() for line in block.splitlines()}
+               for text in texts for block in text.split("\nclient "))
 
 
 def clients_hash(clients):

@@ -4,6 +4,8 @@ the images under the names in docker-compose.yml:
     python3 tests/smoke/smoke.py build                  # both images
     python3 tests/smoke/smoke.py fresh                  # a new deployment
     python3 tests/smoke/smoke.py upgrade <old checkout> # from a git clone of 1.7.4
+    python3 tests/smoke/smoke.py headless               # a new one without the panel
+    python3 tests/smoke/smoke.py switch                 # to headless and back
 
 It uses the container names of the stack: never run it on a Docker host that has
 a real deployment.
@@ -20,6 +22,7 @@ import tempfile
 import time
 import urllib.parse
 import urllib.request
+import uuid
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 HERE = ROOT / "tests" / "smoke"
@@ -77,9 +80,11 @@ class Stack:
             shutil.copy(HERE / name, self.folder)
 
     def env(self, **changes):
+        """The example with these values. None: without that variable."""
         lines = (ROOT / ".env.example").read_text().splitlines()
         for key, value in {**ENV, **changes}.items():
-            lines = [x for x in lines if not x.startswith(f"{key}=")] + [f"{key}={value}"]
+            lines = [x for x in lines if not x.startswith(f"{key}=")]
+            lines += [] if value is None else [f"{key}={value}"]
         (self.folder / ".env").write_text("\n".join(lines) + "\n")
 
     def compose(self, *args, **kw):
@@ -99,17 +104,32 @@ class Stack:
             raise SystemExit(f"FAILED: ctl {command}: {answer}")
         return answer["data"]
 
-    def ready(self):
+    def ready(self, panel=True, radius=True):
         until("the directory", lambda: sh(
             "docker", "compose", "-f", "docker-compose.yml", "-f", "docker-compose.ldap.yml",
             "exec", "-T", "ldap", "ldapsearch", "-x", "-H", "ldap://localhost",
             "-D", ENV["LDAP_BIND_DN"], "-w", ENV["LDAP_BIND_PASSWORD"],
             "-b", "dc=example,dc=org", "(uid=bob)", cwd=self.folder, check=False,
         ).stdout.count("dn: uid=bob"))
-        until("the panel", lambda: urllib.request.urlopen("http://127.0.0.1:8080/login").status)
+        if panel:
+            self.panel_ready()
+        if not radius:
+            return
         # Seeding the first client restarts radiusd: wait until it answers.
-        until("radiusd", lambda: "Access-" in self.auth("alice", "alice-password"),
+        until("radiusd", lambda: answered(self.auth("alice", "alice-password")),
               30, lambda: self.auth("alice", "alice-password"))
+
+    def panel_ready(self):
+        until("the panel", lambda: urllib.request.urlopen("http://127.0.0.1:8080/login").status)
+
+    def no_panel(self):
+        ports = sh("docker", "port", "radius-admin").stdout
+        expect("no port is published", not ports.strip(), ports)
+        code = ("import socket; s = socket.socket(); s.settimeout(3); "
+                "print(s.connect_ex(('127.0.0.1', 8080)))")
+        r = sh("docker", "exec", "radius-admin", "python", "-c", code)
+        expect("nothing listens in the container", r.stdout.strip() == "111", r.stdout)  # refused
+        expect("the status says so", self.ctl("status")["ui"] is False)
 
     def auth(self, user, password, secret="testing123"):
         r = sh("docker", "exec", "freeradius", "/opt/bin/radtest", user, password, "127.0.0.1", "0",
@@ -128,6 +148,10 @@ class Stack:
 
     def down(self):
         self.compose("down", "-v", "-t", "2", check=False)
+
+
+def answered(text):
+    return "Received Access-" in text  # it also shows the Access-Request that it sent
 
 
 def accepted(text):
@@ -157,10 +181,7 @@ def fresh(stack):
     expect("panel login", stack.login("alice", "alice-password"))
     expect("panel refuses others", not stack.login("bob", "bob-password"))
 
-    stack.ctl("upsert", kind="rules", item={
-        "name": "admins", "ldap_group": "radius-users", "nas_ip": "", "nas_profile": "default",
-        "enabled": True,
-        "attributes": [{"attr": "Cisco-AVPair", "op": "+=", "value": "shell:priv-lvl=15"}]})
+    stack.ctl("upsert", kind="rules", item=RULE)
     stack.ctl("apply", kind="rules")
     # The reload happens a moment after the signal.
     until("the attribute", lambda: "shell:priv-lvl=15" in stack.auth("alice", "alice-password"), 15)
@@ -200,12 +221,112 @@ def fresh(stack):
     expect("the log", "Access-Reject for bob" in log and "another-secret" not in log, log)
 
 
+RULE = {"name": "admins", "ldap_group": "radius-users", "nas_ip": "", "nas_profile": "default",
+        "enabled": True,
+        "attributes": [{"attr": "Cisco-AVPair", "op": "+=", "value": "shell:priv-lvl=15"}]}
+
+
+def configure(stack, secret):
+    """Another secret and a rule, as the plugin does it."""
+    default = stack.ctl("export")["clients"][0]
+    stack.ctl("upsert", kind="clients", match={"name": "default"}, expect=default["revision"],
+              item={**default, "secret": secret})
+    stack.ctl("apply", kind="clients", by="alice (Majakka)")
+    stack.ctl("upsert", kind="rules", match={"name": "admins"}, create=True, item=RULE)
+    stack.ctl("apply", kind="rules", by="alice (Majakka)")
+    works(stack, secret)
+
+
+def works(stack, secret):
+    until("RADIUS with the attribute",
+          lambda: "shell:priv-lvl=15" in stack.auth("alice", "alice-password", secret), 20,
+          lambda: stack.auth("alice", "alice-password", secret))
+
+
+def container(name):
+    return sh("docker", "inspect", "-f", "{{.Id}}", name).stdout
+
+
+def headless(stack):
+    shutil.copy(ROOT / "docker-compose.headless.yml", stack.folder / "docker-compose.yml")
+    # None of the settings that are only for the panel.
+    stack.env(ADMIN_PORT=None, ADMIN_GROUP=None, ADMIN_SESSION_SECRET=None, CLUSTER_SECRET=None,
+              CLUSTER_NODE_NAME=None, CLUSTER_NODE_URL=None)
+    stack.compose("up", "-d")
+    stack.ready(panel=False)
+    stack.no_panel()
+    s = stack.ctl("status")
+    expect("versions", (s["version"], s["freeradius_version"]) == (VERSION, "3.2.7"), s)
+    expect("the first client, and a warning about it", s["clients"]["count"] == 1
+           and s["first_client"], s)
+    expect("good password", accepted(stack.auth("alice", "alice-password")))
+    expect("bad password", rejected(stack.auth("alice", "wrong")))
+    configure(stack, "another-secret")
+    expect("the old secret is gone", not answered(stack.auth("alice", "alice-password")))
+    expect("no more warning", not stack.ctl("status")["first_client"])
+    log = stack.ctl("logs", log="auth")["text"]
+    expect("the log says who it was", "clients apply by alice (Majakka)" in log, log)
+    expect("and nothing about a cluster", "WARNING radius-admin" not in log, log)
+
+    # Logs are looked at when it starts, and then each minute: do not wait for that.
+    big = "open('/logs/radius.log', 'ab').write(b'x' * (11 << 20))"
+    sh("docker", "exec", "radius-admin", "python", "-c", big)
+    stack.compose("up", "-d", "--force-recreate")
+    until("the rotation of the logs", lambda: not sh(
+        "docker", "exec", "radius-admin", "test", "-s", "/logs/radius.log.1",
+        check=False).returncode, 30)
+    step("ok: logs are rotated")
+    until("the instance again", lambda: stack.ctl("status")["running"])
+    works(stack, "another-secret")
+    step("ok: all is still there in new containers")
+
+
+def switch(stack):
+    compose = stack.folder / "docker-compose.yml"
+    shutil.copy(ROOT / "docker-compose.yml", compose)
+    stack.env(CLUSTER_SECRET="cluster")
+    stack.compose("up", "-d")
+    stack.ready()
+    expect("it has a panel", stack.ctl("status")["ui"] is True)
+    configure(stack, "first-secret")
+    queue = {"pending": {"http://192.0.2.1:8080": {"rules": {"payload": []}}}}
+    sh("docker", "exec", "-i", "radius-admin", "sh", "-c", "cat > /data/pending.json",
+       stdin=json.dumps(queue))
+    before, server = stack.ctl("export", secrets=True), container("freeradius")
+
+    shutil.copy(ROOT / "docker-compose.headless.yml", compose)
+    stack.compose("up", "-d")
+    until("the instance without panel", lambda: stack.ctl("status")["ui"] is False)
+    stack.no_panel()
+    expect("RADIUS was not touched", container("freeradius") == server)
+    expect("the same rules and clients", stack.ctl("export", secrets=True) == before)
+    works(stack, "first-secret")
+    s = stack.ctl("status")
+    expect("still applied", not s["rules"]["pending"] and not s["clients"]["pending"], s)
+    log = stack.ctl("logs", log="auth")["text"]
+    expect("warnings about the cluster", "CLUSTER_SECRET is set" in log
+           and "queued for http://192.0.2.1:8080 (rules) will NOT be sent" in log, log)
+    configure(stack, "second-secret")
+    before = stack.ctl("export", secrets=True)
+
+    shutil.copy(ROOT / "docker-compose.yml", compose)
+    stack.compose("up", "-d")
+    stack.panel_ready()
+    expect("the panel is back", stack.ctl("status")["ui"] is True)
+    expect("RADIUS was not touched", container("freeradius") == server)
+    expect("what was changed meanwhile", stack.ctl("export", secrets=True) == before)
+    works(stack, "second-secret")
+    expect("panel login", stack.login("alice", "alice-password"))
+
+
 def upgrade(stack, old):
     """The compose file of the clone is replaced by that of the release, in the same folder."""
     shutil.copytree(old, stack.folder, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".git"))
     stack.env(FREERADIUS_IMAGE="freeradius/freeradius-server:3.2.7-alpine")
     stack.compose("up", "-d", "--build")
-    stack.ready()
+    # It mounts its configuration from here. On Windows everyone may write to that,
+    # which its FreeRADIUS refuses. The new version has it in the image.
+    stack.ready(radius=sys.platform != "win32")
     before = sh("docker", "exec", "radius-admin", "cat", "/data/clients.json").stdout
     shutil.copy(ROOT / "docker-compose.yml", stack.folder)
     stack.compose("up", "-d")
@@ -219,10 +340,13 @@ def upgrade(stack, old):
 def main(what, *args):
     if what == "build":
         return build()
-    with tempfile.TemporaryDirectory(prefix="radius-smoke-") as folder:
+    with tempfile.TemporaryDirectory() as temp:
+        # Compose names images after the folder, and not every random name is valid there.
+        folder = pathlib.Path(temp, f"radius-smoke-{uuid.uuid4().hex[:8]}")
+        folder.mkdir()
         stack = Stack(folder)
         try:
-            {"fresh": fresh, "upgrade": upgrade}[what](stack, *args)
+            {"fresh": fresh, "upgrade": upgrade, "headless": headless, "switch": switch}[what](stack, *args)
         except BaseException:
             print(stack.compose("logs", "--no-color", "--tail", "150", check=False).stdout)
             raise

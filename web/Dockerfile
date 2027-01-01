@@ -25,4 +25,4 @@ LABEL org.opencontainers.image.title="freeradius-ldap-admin" \
       io.github.jburanen.freeradius-ldap.role="admin"
 
 EXPOSE 8080
-CMD ["python", "app.py"]
+CMD ["python", "main.py"]

@@ -6,7 +6,8 @@ custom RADIUS reply attributes (Cisco IOS, Check Point Gaia, Brocade ICX
 presets included). `docker compose up -d` is the entire deployment: Compose
 pulls two prebuilt images, and everything specific to your site comes from
 `.env`. Several deployments can form a cluster, and a
-[Majakka plugin](#majakka-plugin) manages any number of them from one place.
+[Majakka plugin](#majakka-plugin) manages any number of them from one place,
+also [without the web panel](#with-or-without-the-web-panel).
 
 ## Quick start
 
@@ -37,6 +38,65 @@ Expect `Access-Accept`. From another machine, point `radtest`/your NAS at UDP
 Then open the admin panel at `http://<host>:8080` (port from `ADMIN_PORT`)
 and log in with directory credentials — access requires membership in the
 group named by `ADMIN_GROUP`.
+
+To manage it only from Majakka, run it
+[without the web panel](#with-or-without-the-web-panel) instead.
+
+## With or without the web panel
+
+| | With the panel (default) | Headless |
+|---|---|---|
+| Compose file | `docker-compose.yml` | `docker-compose.headless.yml`, saved as `docker-compose.yml` |
+| Managed with | The web panel, the Majakka plugin, or both | The [Majakka plugin](#majakka-plugin) |
+| Ports | RADIUS, and the panel on `ADMIN_PORT` | RADIUS only |
+| Settings that it does not need | | `ADMIN_PORT`, `ADMIN_GROUP`, `ADMIN_SESSION_SECRET`, `CLUSTER_*` |
+| Several instances | [Clustering](#clustering-redundant-deployments): the panels send changes to each other | Majakka changes each instance. They do not know each other |
+| An instance that was offline during an apply | Catches up by itself, if it was applied in a panel | **Apply it again by hand** once it is back |
+
+Everything else is the same: the images, the containers, the volumes and how
+RADIUS works. Headless needs version 1.9.0 or newer.
+
+**A new headless deployment** is made as in the [quick start](#quick-start), with
+the other compose file:
+
+```sh
+curl -fL -o docker-compose.yml $base/docker-compose.headless.yml
+```
+
+Then add its Docker host to Majakka, and **replace the client profile of the
+first run**: it accepts any address (`0.0.0.0/0`) with the secret `testing123`.
+The plugin warns until that is changed and applied.
+
+**To switch an existing deployment**, in either direction, replace its
+`docker-compose.yml` with the other file, **in the same directory**, and run
+`docker compose up -d`. The rules, clients and logs stay, and RADIUS keeps
+running: only the `radius-admin` container is created again.
+
+Before you switch the members of a cluster to headless:
+
+- **They no longer sync.** Changes that are still queued for a member that is
+  offline are not sent: apply them there by hand. The log of `radius-admin`
+  names them, and the plugin shows them. They stay in the queue, so if you turn
+  the panel on again they are sent then, unless the member got a newer apply.
+- Remove `CLUSTER_SECRET` from `.env`. Otherwise each start logs a warning. A
+  change of `.env` also creates the RADIUS container again, so do one host at a
+  time.
+- Give them the same **group** in the plugin, in the settings of each host, so
+  that they are restarted one at a time. Headless instances without a group all
+  take turns with each other, as the plugin cannot know which belong together.
+
+**An instance that is offline while you apply, save or copy in Majakka is
+reported as failed, and nothing is queued for it**, with or without the panel.
+Once it is back, do it again for that one, or copy the configuration of another
+instance to it. Until then the plugin shows that they differ, if they are in the
+same group.
+
+Without Majakka, the same tool works on the Docker host itself, with JSON in and
+out. [Its source](web/app/ctl.py) describes the commands:
+
+```sh
+docker exec -i radius-admin python /app/ctl.py status
+```
 
 ## Admin panel
 
@@ -130,7 +190,8 @@ standalone deployments and clusters from one page: see what is applied where,
 edit client profiles and attribute rules on any selection of instances, apply,
 copy a configuration, restart, upgrade and read logs. It works over SSH to the
 Docker hosts, so the deployments need no extra port or key, and it needs
-version 1.8.0 or newer of them. On the **Plugins** page of Majakka, import
+version 1.8.0 or newer of them. It shows the name of the Majakka user in their
+logs, such as `alice (Majakka)`. On the **Plugins** page of Majakka, import
 `majakka-freeradius-ldap.tgz` from the
 [latest release](https://github.com/jburanen/docker-freeradius-ldap/releases/latest).
 
@@ -139,7 +200,7 @@ version 1.8.0 or newer of them. On the **Plugins** page of Majakka, import
 | Image | What it is |
 |---|---|
 | `ghcr.io/jburanen/freeradius-ldap` | The official `freeradius/freeradius-server` (Alpine) with the configuration in `freeradius/raddb/` |
-| `ghcr.io/jburanen/freeradius-ldap-admin` | The admin panel |
+| `ghcr.io/jburanen/freeradius-ldap-admin` | The admin panel, and the tool that Majakka uses |
 
 - **freeradius**: FreeRADIUS's native `$ENV{...}` expansion pulls every
   site-specific value (LDAP server, bind credentials, filters) from the
@@ -166,7 +227,7 @@ filter with `sAMAccountName`, `memberOf` group membership).
 | Version | `STACK_VERSION` (optional) |
 | RADIUS clients | Managed in the panel's **Clients** tab (not `.env`) |
 | Access policy | `RADIUS_REQUIRED_GROUP` |
-| Admin panel | `ADMIN_GROUP`, `ADMIN_SESSION_SECRET`, `RADIUS_LOG_MAX_MB` |
+| Admin panel | `RADIUS_ADMIN_UI`, `ADMIN_GROUP`, `ADMIN_SESSION_SECRET`, `RADIUS_LOG_MAX_MB` |
 | Cluster | `CLUSTER_SECRET`, `CLUSTER_NODE_NAME`, `CLUSTER_NODE_URL` |
 | Directory connection | `LDAP_SERVER`, `LDAP_START_TLS`, `LDAP_TLS_REQUIRE_CERT`, `LDAP_BIND_DN`, `LDAP_BIND_PASSWORD`, `LDAP_BASE_DN` |
 | User lookup | `LDAP_USER_BASE_DN`, `LDAP_USER_OBJECT_FILTER`, `LDAP_USER_NAME_ATTRIBUTE` |
@@ -190,7 +251,8 @@ To go back, set the version that ran before. Rules, clients and logs are in
 volumes, and stay.
 
 A release can add settings or change `docker-compose.yml`: its notes say so. Then
-download the new `docker-compose.yml`, `merge-env.sh` and `env.example` (save it
+download the new `docker-compose.yml` (headless: `docker-compose.headless.yml`,
+saved under that name), `merge-env.sh` and `env.example` (save it
 as `.env.example`) into the same directory first. `sh merge-env.sh` appends each
 variable that your `.env` lacks, backs `.env` up to `.env.bak`, and never changes
 existing lines. Variables that are commented out are not copied.
@@ -234,6 +296,7 @@ docker compose run --rm freeradius radiusd -X   # full debug mode, foreground
 
 ```
 docker-compose.yml            # the whole stack, from the released images
+docker-compose.headless.yml   # the same without the web panel
 docker-compose.build.yml      # builds them from this repository instead
 .env.example                  # all settings, documented (copy to .env)
 merge-env.sh                  # when upgrading: append new vars to your .env
@@ -242,6 +305,7 @@ freeradius/                   # the server image
   raddb/mods-enabled/ldap     #   LDAP module ($ENV-driven)
   raddb/sites-available/      #   outer virtual server and EAP inner tunnel
 web/                          # the admin panel image (Flask)
+  app/main.py                 #   starts the panel, or runs without it
   app/app.py                  #   the web pages and the sign-in
   app/engine.py               #   stores, renders and applies; no web panel needed
   app/sync.py                 #   keeps the instances of a cluster in sync

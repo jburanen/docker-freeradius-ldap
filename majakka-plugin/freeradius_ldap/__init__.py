@@ -1,8 +1,9 @@
 """FreeRADIUS with LDAP: controls deployments of docker-freeradius-ldap, alone or in clusters.
 
-It signs in to the Docker hosts over SSH and asks the management tool in the container of the web
-panel, see remote.py. Saving and applying are two steps, as in the panel itself. What is saved can
-have RADIUS secrets in it, so that is done at once from a drawer: the inputs of a job are logged.
+It signs in to the Docker hosts over SSH and asks the management tool in the radius-admin
+container, see remote.py, whether its web panel is on or off. Saving and applying are two steps, as
+in that panel. What is saved can have RADIUS secrets in it, so that is done at once from a drawer:
+the inputs of a job are logged.
 Applying, copying, restarting and upgrading are jobs, one member of a cluster at a time.
 """
 
@@ -12,6 +13,7 @@ import asyncio
 import secrets
 from collections.abc import Awaitable, Callable, Sequence
 from datetime import UTC, datetime
+from time import monotonic
 from typing import Any
 
 from majakka.core.models import Host
@@ -54,10 +56,10 @@ from .state import (
     Turns,
     groups_of,
     items_of,
+    turn_of,
     what_changes,
 )
 
-_BY = "Majakka"
 _GROUPS = "groups"  # in the store: the names of groups that users gave to hosts
 _APPLY_TIME = 150  # seconds: a restart, and another one if the change is rolled back
 _HEALTHY_TIME = 90  # seconds after an upgrade
@@ -87,7 +89,7 @@ class FreeradiusLdapPlugin(Plugin):
         "M6.4 14.4a3.7 3.7 0 0 1-3.7 3.7M17.6 14.4a3.7 3.7 0 0 0 3.7 3.7"
         'M8.1 16v4.6M12 16v5.4M15.9 16v4.6"/>',
         version="1.8.1",
-        api_version="9.10",
+        api_version="9.17",
         description="Controls deployments of docker-freeradius-ldap, alone or in clusters: their "
         "RADIUS clients and attribute rules, restarts, upgrades and logs.",
         author="jburanen",
@@ -317,6 +319,15 @@ class FreeradiusLdapPlugin(Plugin):
     async def _group(self, host: Host) -> Group:
         return next(g for g in await self._groups() if host.id in g.members)
 
+    async def _turn(self, host: Host) -> Group:
+        groups = await self._groups()
+        group = next(g for g in groups if host.id in g.members)
+        return turn_of(group, groups, self._instances())
+
+    def _by(self) -> str:
+        """For the log of the instance, which cuts it off after 100 characters."""
+        return f"{self.ctx.current_user()[:80]} (Majakka)"
+
     def _host(self, host_id: str) -> Host:
         for host in self.ctx.hosts():
             if host.id == host_id:
@@ -342,7 +353,9 @@ class FreeradiusLdapPlugin(Plugin):
             one.items = {"rules": list(items["rules"]), "clients": list(items["clients"])}
             one.status, one.problem, one.read_at = status, "", datetime.now(UTC)
         except (ValidationError, KeyError, TypeError) as exc:
-            raise RemoteError("The panel answered something that this plugin cannot read.") from exc
+            raise RemoteError(
+                "The instance answered something that this plugin cannot read."
+            ) from exc
         return one
 
     async def _read(self, host: Host) -> Instance:
@@ -369,12 +382,24 @@ class FreeradiusLdapPlugin(Plugin):
             ]
             await asyncio.gather(*(self._try_read(h) for h in waiting))
 
+    async def _read_first(self, host: Host) -> None:
+        """Before a change that has to wait for its turn. The host itself is read again: it can have
+        become headless since. Raises RemoteError if it is not known what it is."""
+        one = self._instances()[host.id]
+        again = bool(one.status or one.problem)
+        await self._read_missing()
+        if again:
+            await self._try_read(host)
+        if one.status is None:
+            raise RemoteError(one.problem or "It could not be read.")
+
     # ------------------------------------------------------------------ jobs
     async def run_action(
         self, action: str, host: Host | None, inputs: dict[str, Any]
     ) -> ActionResult:
         if host is None:
             raise ValueError("This action needs a host.")
+        began = monotonic()
         try:
             if action == "refresh":
                 one = await self._read(host)
@@ -404,8 +429,8 @@ class FreeradiusLdapPlugin(Plugin):
                 work = lambda r: self._upgrade(r, version)  # noqa: E731
             else:
                 raise ValueError(f"There is no action {action}.")
-            await self._read_missing()
-            async with self._turns.take(await self._group(host), action, host.name):
+            await self._read_first(host)
+            async with self._turns.take(await self._turn(host), action, host.name, began):
                 return await self._change(host, work)
         except (RemoteError, HaltedError, ValueError) as exc:
             return ActionResult(ok=False, message=str(exc))
@@ -419,11 +444,11 @@ class FreeradiusLdapPlugin(Plugin):
             await self._try_read(host)
 
     async def _apply(self, remote: Remote, kind: Kind) -> ActionResult:
-        said = await remote.ctl("apply", _APPLY_TIME, kind=kind, by=_BY)
+        said = await remote.ctl("apply", _APPLY_TIME, kind=kind, by=self._by())
         return ActionResult(message=_sentence(said["message"]))
 
     async def _restart(self, remote: Remote) -> ActionResult:
-        said = await remote.ctl("restart", _APPLY_TIME, by=_BY)
+        said = await remote.ctl("restart", _APPLY_TIME, by=self._by())
         return ActionResult(message=_sentence(said["message"]))
 
     def _source(self, name: str) -> Host:
@@ -444,13 +469,13 @@ class FreeradiusLdapPlugin(Plugin):
         said = []
         for kind in kinds:
             what = "client profiles" if kind == "clients" else "attribute rules"
-            done = await remote.ctl("replace", kind=kind, items=given[kind], by=_BY)
+            done = await remote.ctl("replace", kind=kind, items=given[kind], by=self._by())
             text = f"The {what} are those of {source.name} now"
             if not done["changed"]:
                 text = f"The {what} were the same already"
             if apply:
                 try:
-                    result = await remote.ctl("apply", _APPLY_TIME, kind=kind, by=_BY)
+                    result = await remote.ctl("apply", _APPLY_TIME, kind=kind, by=self._by())
                 except RemoteError as exc:
                     raise RemoteError(f"{text}, but were not applied: {exc}") from exc
                 text += f": {result['message']}"
@@ -560,7 +585,7 @@ class FreeradiusLdapPlugin(Plugin):
             message="",
             ask=Question(
                 text="Create the containers again with this version? RADIUS stops for a few "
-                "seconds on each, one at a time in a cluster.",
+                "seconds on each, one at a time in a group.",
                 columns=("Instance", "Version"),
                 changes=changes,
             ),
@@ -663,8 +688,10 @@ class FreeradiusLdapPlugin(Plugin):
                 [
                     DrawerGroup(
                         title="Group",
-                        hint="Majakka works on the members of a group one at a time. Without a "
-                        "name here, clusters are found by the lists of members in their panels.",
+                        hint="Majakka restarts the members of a group one at a time. Give the "
+                        "same name to those that stand in for each other. Without a name, clusters "
+                        "are found by the lists of members in their web panels. Headless instances "
+                        "have no such lists: all of those without a name count as one group.",
                         parts=[
                             Fields(
                                 fields=[
@@ -751,10 +778,10 @@ class FreeradiusLdapPlugin(Plugin):
                         item=item,
                         match=match,
                         expect=was["revision"],
-                        by=_BY,
+                        by=self._by(),
                     )
                 else:
-                    said = await remote.ctl("upsert", kind=kind, item=added, by=_BY)
+                    said = await remote.ctl("upsert", kind=kind, item=added, by=self._by())
                 # If it fails on another one, the user can press Save again.
                 kept = {"id": was["id"]} if was and "id" in was else {}
                 opened[target.host_id] = {
@@ -793,7 +820,9 @@ class FreeradiusLdapPlugin(Plugin):
 
             async def work(remote: Remote) -> None:
                 match = {"id": was.get("id"), "name": was["name"]}
-                await remote.ctl("delete", kind=kind, match=match, expect=was["revision"], by=_BY)
+                await remote.ctl(
+                    "delete", kind=kind, match=match, expect=was["revision"], by=self._by()
+                )
                 del opened[target.host_id]
                 await self._take_in(host, remote)
 

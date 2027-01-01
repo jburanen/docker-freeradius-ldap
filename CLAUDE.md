@@ -10,6 +10,8 @@ custom RADIUS reply attributes.
   `docker-compose.yml` and `.env` on the host: no clone, no build. Both services
   run prebuilt images from GHCR. `docker-compose.build.yml` builds them from the
   repo instead. Nothing site-specific may ever be baked into an image.
+  `docker-compose.headless.yml`, saved as `docker-compose.yml`, is the same
+  without the web panel: keep both files the same but for the panel (tested).
 - **Never add a top-level `name:` to docker-compose.yml, or rename its services,
   containers or volumes.** Compose names volumes after the directory: existing
   deployments would start with empty ones. The Majakka plugin also relies on the
@@ -133,6 +135,12 @@ custom RADIUS reply attributes.
   the HTTP side of the cluster API). `app.py` uses both others, `sync.py` only
   the engine. The engine and `ctl.py` must run with the standard library alone
   and without `ADMIN_GROUP` or `LDAP_*` (tested): a later mode has no panel.
+- **Headless** (`RADIUS_ADMIN_UI=off`, set by docker-compose.headless.yml): the
+  image starts `main.py`, which then does not import `app.py` or `sync.py`. It
+  only runs `engine.startup()` (first-run setup, log rotation) and logs what the
+  cluster will miss. No port, sign-in or peer sync; `ctl.py` does the rest. Its
+  status has `ui`, and `first_client` while the seeded client is saved or still in
+  clients.conf. The plugin takes a missing `ui` as true (older versions).
 - The edit forms carry the `revision` of the item they were opened with, and
   saving is refused (409) if the stored one differs: the check of ctl.py. When
   a form is shown again after an error, keep the revision it came with.
@@ -147,7 +155,9 @@ custom RADIUS reply attributes.
   ctl.py`. It may import only `majakka.core.plugins` and `majakka.core.models`.
   Run `majakka plugin-manifest` after each change of its manifest and commit
   `manifest.json`. Never put a RADIUS secret in the inputs of a job, the cache or
-  a message: Majakka logs those.
+  a message: Majakka logs those. Anything that restarts RADIUS goes through
+  `Turns`: one member of a group at a time, and headless instances without a
+  chosen group all count as one group (`turn_of`).
 
 ## Gotchas / domain notes
 
@@ -258,7 +268,7 @@ docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build  
 
 - `pytest tests/unit`: panel and ctl.py, also on Windows (conftest.py stands in
   for `fcntl`).
-- `python3 tests/smoke/smoke.py build|fresh|upgrade`: the real compose file with
+- `python3 tests/smoke/smoke.py build|fresh|upgrade|headless|switch`: the real compose file with
   real containers and a throwaway OpenLDAP. It uses the real container names, so
   only run it in CI or on a Docker host without a deployment.
 - `majakka-plugin/tests`: needs Majakka installed (`pip install -e` of a clone).
@@ -276,7 +286,7 @@ RADIUS, and goes back to the previous version if a check fails.
 ## Releasing
 
 Set the version in `ADMIN_VERSION`, both `STACK_VERSION` defaults in
-docker-compose.yml, `.env.example` and the manifest of the plugin, merge, and
+docker-compose.yml and docker-compose.headless.yml, `.env.example` and the manifest of the plugin, merge, and
 push the tag `v<version>`. The release workflow checks, tests, pushes the images
 and creates the GitHub release.
 
