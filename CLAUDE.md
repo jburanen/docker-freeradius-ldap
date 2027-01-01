@@ -1,4 +1,4 @@
-# docker-freeradius-ldap
+# freeradius-ldap
 
 Docker-deployed FreeRADIUS server with an LDAP / Active Directory user
 database backend, plus a web admin panel (`radius-admin`) for managing
@@ -14,8 +14,9 @@ custom RADIUS reply attributes.
   without the web panel: keep both files the same but for the panel (tested).
 - **Never add a top-level `name:` to docker-compose.yml, or rename its services,
   containers or volumes.** Compose names volumes after the directory: existing
-  deployments would start with empty ones. The Majakka plugin also relies on the
-  container names and the image role label.
+  deployments would start with empty ones. Some directories and projects still
+  have the old name of this repository, `docker-freeradius-ldap`. The Majakka
+  plugin also relies on the container names and the image role label.
 - **Most site-specific config comes from `.env`.** FreeRADIUS configs use
   native `$ENV{VAR}` expansion (parsed at startup). Never hardcode
   credentials, hosts, or filters in raddb files; add a variable to

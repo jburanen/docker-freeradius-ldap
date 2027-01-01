@@ -4,14 +4,15 @@
   "long_name": "FreeRADIUS",
   "icon": "<path fill=\"currentColor\" stroke=\"none\" fill-rule=\"evenodd\" d=\"M4.7 8.7a7.3 7.3 0 0 1 14.6 0V17H4.7zM8.2 9.2a3.8 3.8 0 0 0 7.6 0a3.8 3.8 0 0 0-7.6 0z\"/><circle cx=\"13.2\" cy=\"9.1\" r=\"2\" fill=\"currentColor\" stroke=\"none\"/><path stroke-width=\"2.8\" d=\"M6.2 9.8a3.6 3.6 0 0 1-3.6 3.6M17.8 9.8a3.6 3.6 0 0 0 3.6 3.6M6.4 14.4a3.7 3.7 0 0 1-3.7 3.7M17.6 14.4a3.7 3.7 0 0 0 3.7 3.7M8.1 16v4.6M12 16v5.4M15.9 16v4.6\"/>",
   "version": "1.8.1",
-  "description": "Controls deployments of docker-freeradius-ldap, alone or in clusters: their RADIUS clients and attribute rules, restarts, upgrades and logs.",
+  "description": "Controls deployments of freeradius-ldap, alone or in clusters: their RADIUS clients and attribute rules, restarts, upgrades and logs.",
   "capabilities": [
     "authentication",
     "containers"
   ],
+  "api_version": "9.17",
   "author": "jburanen",
-  "homepage": "https://github.com/jburanen/docker-freeradius-ldap",
-  "source_url": "https://github.com/jburanen/docker-freeradius-ldap/tree/main/majakka-plugin/freeradius_ldap",
+  "homepage": "https://github.com/jburanen/freeradius-ldap",
+  "source_url": "https://github.com/jburanen/freeradius-ldap/tree/main/majakka-plugin/freeradius_ldap",
   "panels": [
     {
       "id": "instances",
@@ -219,7 +220,7 @@
         {
           "name": "version",
           "label": "Version",
-          "help": "A release of docker-freeradius-ldap, 1.8.0 or newer.",
+          "help": "A release of freeradius-ldap, 1.8.0 or newer.",
           "placeholder": "1.8.0",
           "required": true,
           "max_length": 20
@@ -259,6 +260,5 @@
   "refresh": {
     "action": "refresh"
   },
-  "default_tag": "freeradius",
-  "api_version": "9.17"
+  "default_tag": "freeradius"
 }

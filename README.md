@@ -1,4 +1,4 @@
-# docker-freeradius-ldap
+# freeradius-ldap
 
 A Docker-deployed [FreeRADIUS](https://freeradius.org/) server backed by an
 LDAP or Active Directory user database, with a web admin panel for managing
@@ -9,6 +9,9 @@ pulls two prebuilt images, and everything specific to your site comes from
 [Majakka plugin](#majakka-plugin) manages any number of them from one place,
 also [without the web panel](#with-or-without-the-web-panel).
 
+This is an independent project, not a part of FreeRADIUS. Until version 1.8.1 its
+repository was called `docker-freeradius-ldap`.
+
 ## Quick start
 
 You need Docker with Compose 2.17 or newer, on a 64-bit Intel or AMD (amd64)
@@ -16,7 +19,7 @@ Linux host. No clone of this repository is needed, only two files:
 
 ```sh
 mkdir freeradius-ldap && cd freeradius-ldap
-base=https://github.com/jburanen/docker-freeradius-ldap/releases/latest/download
+base=https://github.com/jburanen/freeradius-ldap/releases/latest/download
 curl -fLO $base/docker-compose.yml
 curl -fL -o .env $base/env.example
 chmod 600 .env
@@ -193,7 +196,7 @@ Docker hosts, so the deployments need no extra port or key, and it needs
 version 1.8.0 or newer of them. It shows the name of the Majakka user in their
 logs, such as `alice (Majakka)`. On the **Plugins** page of Majakka, import
 `majakka-freeradius-ldap.tgz` from the
-[latest release](https://github.com/jburanen/docker-freeradius-ldap/releases/latest).
+[latest release](https://github.com/jburanen/freeradius-ldap/releases/latest).
 
 ## How it works
 
@@ -259,10 +262,12 @@ existing lines. Variables that are commented out are not copied.
 
 ### Moving from a git clone (1.7.4 and older)
 
-**Stay in the same directory.** Compose names the volumes after it, so in another
-one the deployment starts with new, empty volumes.
+**Stay in the same directory**, also if it still has the old name of this
+repository, `docker-freeradius-ldap`. Compose names the volumes after it, so in
+another one the deployment starts with new, empty volumes.
 
 ```sh
+git remote set-url origin https://github.com/jburanen/freeradius-ldap.git
 git pull                    # or replace docker-compose.yml with that of the release
 docker compose pull
 docker compose up -d

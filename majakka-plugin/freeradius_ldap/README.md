@@ -1,15 +1,15 @@
 # FreeRADIUS
 
-Controls deployments of [docker-freeradius-ldap](https://github.com/jburanen/docker-freeradius-ldap) from one place:
+Controls deployments of [freeradius-ldap](https://github.com/jburanen/freeradius-ldap) from one place:
 standalone ones, whole clusters, or any selection of them. Their own web panels keep working next to it, or can be
-[turned off](https://github.com/jburanen/docker-freeradius-ldap#with-or-without-the-web-panel) (headless).
+[turned off](https://github.com/jburanen/freeradius-ldap#with-or-without-the-web-panel) (headless).
 
 ## What it needs
 
 - Majakka with plugin API 9.17 or newer.
 - Each **Docker host** as a Linux host in Majakka, with this plugin chosen on it, or the tag `freeradius`.
 - Version **1.8.0** or newer of the deployment. Older ones have to be
-  [upgraded by hand](https://github.com/jburanen/docker-freeradius-ldap#moving-from-a-git-clone-174-and-older) once.
+  [upgraded by hand](https://github.com/jburanen/freeradius-ldap#moving-from-a-git-clone-174-and-older) once.
 - An account that may use Docker, by its group or with sudo. That is as good as root on the host.
 
 One deployment per host is supported. There is no port or key to set up: the plugin works over SSH, and runs the management
@@ -18,7 +18,7 @@ tool in the `radius-admin` container with `docker exec`, whether its web panel i
 ## Import
 
 On the **Plugins** page of Majakka, import `majakka-freeradius-ldap.tgz` from the
-[latest release](https://github.com/jburanen/docker-freeradius-ldap/releases/latest), or this folder by its link on GitHub.
+[latest release](https://github.com/jburanen/freeradius-ldap/releases/latest), or this folder by its link on GitHub.
 
 ## The page
 

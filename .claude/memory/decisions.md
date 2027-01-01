@@ -13,6 +13,12 @@ rejected.
 **Rejected alternatives:** ...
 ```
 
+## 2027-01-01 — Repository renamed from docker-freeradius-ldap to freeradius-ldap
+**Decided:** the name that the images, the plugin and the README already used.
+Existing directories, Compose projects and volumes keep the old name: renaming
+those would start with empty volumes. Never create a repository with the old
+name again: GitHub redirects the old links only as long as there is none.
+
 ## 2027-01-01 — Headless mode: radius-admin without its web panel
 **Decided:** `RADIUS_ADMIN_UI=off` in the same image and container, set by a
 second compose file that replaces docker-compose.yml (same services, containers

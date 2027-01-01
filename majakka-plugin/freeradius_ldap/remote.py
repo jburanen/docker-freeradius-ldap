@@ -76,7 +76,7 @@ def panel_of(containers: list[Container]) -> Container:
     if not panels:
         if any(c.name == "radius-admin" for c in containers):
             raise RemoteError(TOO_OLD)
-        raise RemoteError("There is no container of docker-freeradius-ldap on this host.")
+        raise RemoteError("There is no container of freeradius-ldap on this host.")
     if len(panels) > 1:
         raise RemoteError("There is more than one deployment on this host. One is supported.")
     if panels[0].state != "running":

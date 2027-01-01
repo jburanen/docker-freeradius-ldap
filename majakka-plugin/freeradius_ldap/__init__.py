@@ -1,4 +1,4 @@
-"""FreeRADIUS with LDAP: controls deployments of docker-freeradius-ldap, alone or in clusters.
+"""FreeRADIUS with LDAP: controls deployments of freeradius-ldap, alone or in clusters.
 
 It signs in to the Docker hosts over SSH and asks the management tool in the radius-admin
 container, see remote.py, whether its web panel is on or off. Saving and applying are two steps, as
@@ -71,7 +71,7 @@ _VERSION = InputField(
     placeholder="1.8.0",
     required=True,
     max_length=20,
-    help="A release of docker-freeradius-ldap, 1.8.0 or newer.",
+    help="A release of freeradius-ldap, 1.8.0 or newer.",
 )
 _KINDS: tuple[Kind, ...] = ("clients", "rules")  # clients first: rules refer to their names
 
@@ -90,11 +90,11 @@ class FreeradiusLdapPlugin(Plugin):
         'M8.1 16v4.6M12 16v5.4M15.9 16v4.6"/>',
         version="1.8.1",
         api_version="9.17",
-        description="Controls deployments of docker-freeradius-ldap, alone or in clusters: their "
+        description="Controls deployments of freeradius-ldap, alone or in clusters: their "
         "RADIUS clients and attribute rules, restarts, upgrades and logs.",
         author="jburanen",
-        homepage="https://github.com/jburanen/docker-freeradius-ldap",
-        source_url="https://github.com/jburanen/docker-freeradius-ldap/tree/main/majakka-plugin/"
+        homepage="https://github.com/jburanen/freeradius-ldap",
+        source_url="https://github.com/jburanen/freeradius-ldap/tree/main/majakka-plugin/"
         "freeradius_ldap",
         tier=PluginTier.MODULAR,
         capabilities=[Capability.AUTHENTICATION, Capability.CONTAINERS],
