@@ -2,8 +2,12 @@
 #   docker compose up -d
 #
 # Upgrading: set STACK_VERSION in .env, then `docker compose pull` and
-# `docker compose up -d`. Keep this file in the same directory: Compose names
-# the volumes after it.
+# `docker compose up -d`. Compose names the volumes after the project name below.
+# A deployment of 1.8.1 or older has another one: BEFORE you replace its compose
+# file with this one, set COMPOSE_PROJECT_NAME in .env (see .env.example), or it
+# does not find its rules and clients.
+name: freeradius-ldap
+
 services:
   freeradius:
     image: ghcr.io/jburanen/freeradius-ldap:${STACK_VERSION:-1.8.1}
@@ -33,7 +37,7 @@ services:
   # membership.
   radius-admin:
     image: ghcr.io/jburanen/freeradius-ldap-admin:${STACK_VERSION:-1.8.1}
-    container_name: radius-admin
+    container_name: freeradius-admin
     env_file: .env
     ports:
       - "0.0.0.0:${ADMIN_PORT:-8080}:8080"

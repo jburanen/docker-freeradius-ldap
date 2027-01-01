@@ -13,7 +13,8 @@ standalone ones, whole clusters, or any selection of them. Their own web panels 
 - An account that may use Docker, by its group or with sudo. That is as good as root on the host.
 
 One deployment per host is supported. There is no port or key to set up: the plugin works over SSH, and runs the management
-tool in the `radius-admin` container with `docker exec`, whether its web panel is on or off.
+tool in the `freeradius-admin` container (`radius-admin` in 1.8.1 and older) with `docker exec`, whether its web panel
+is on or off.
 
 ## Import
 

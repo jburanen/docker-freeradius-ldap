@@ -52,10 +52,13 @@ trap 'rm -f "$LOG"' EXIT
 
 quiet() { "$@" > "$LOG" 2>&1 < /dev/null || { tail -n 30 "$LOG" >&2; return 1; }; }
 
+# By service: the container had another name in 1.8.1 and older.
+admin() { docker compose ps -q radius-admin < /dev/null; }
+
 # radiusd runs, and unless it is headless, the panel answers and the account in
 # .env.check can sign in.
 check_panel() {
-  docker exec -i "${CHECK[@]}" radius-admin python - <<'PY'
+  docker exec -i "${CHECK[@]}" "$(admin)" python - <<'PY'
 import http.cookiejar, json, os, re, subprocess, sys, time
 import urllib.parse, urllib.request
 
@@ -100,7 +103,7 @@ PY
 # password if $1 is "wrong". Secrets go through stdin, so that no process list
 # shows them.
 ask_radius() {
-  docker exec -i "${CHECK[@]}" -e WRONG="$1" radius-admin python - <<'PY' |
+  docker exec -i "${CHECK[@]}" -e WRONG="$1" "$(admin)" python - <<'PY' |
 import ipaddress, json, os, subprocess, sys
 r = subprocess.run([sys.executable, "/app/ctl.py", "export"], input='{"secrets": true}',
                    capture_output=True, text=True, timeout=20)
@@ -190,7 +193,7 @@ main() {
   if ! { quiet docker compose up -d --no-build && check; }; then
     for service in freeradius radius-admin; do
       echo "--- log of $service" >&2
-      docker logs --tail 10 "$service" >&2 || true
+      docker compose logs --no-log-prefix --tail 10 "$service" >&2 < /dev/null || true
     done
     go_back
     echo "FAILED: ${sha:0:7} was not deployed" >&2

@@ -12,11 +12,13 @@ custom RADIUS reply attributes.
   repo instead. Nothing site-specific may ever be baked into an image.
   `docker-compose.headless.yml`, saved as `docker-compose.yml`, is the same
   without the web panel: keep both files the same but for the panel (tested).
-- **Never add a top-level `name:` to docker-compose.yml, or rename its services,
-  containers or volumes.** Compose names volumes after the directory: existing
-  deployments would start with empty ones. Some directories and projects still
-  have the old name of this repository, `docker-freeradius-ldap`. The Majakka
-  plugin also relies on the container names and the image role label.
+- **Never change the project name (`name: freeradius-ldap`), services, containers
+  (`freeradius`, `freeradius-admin`) or volumes** of the compose files. Compose
+  names volumes after the project: existing deployments would start with empty
+  ones. Those of 1.8.1 and older were named after their directory, and keep that
+  name with `COMPOSE_PROJECT_NAME` in `.env`, which takes precedence over `name:`.
+  Their panel container was `radius-admin`, which is still the name of the
+  service. The Majakka plugin finds the container by the image role label.
 - **Most site-specific config comes from `.env`.** FreeRADIUS configs use
   native `$ENV{VAR}` expansion (parsed at startup). Never hardcode
   credentials, hosts, or filters in raddb files; add a variable to
