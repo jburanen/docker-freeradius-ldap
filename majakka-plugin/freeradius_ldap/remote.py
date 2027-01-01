@@ -2,7 +2,8 @@
 container is called the panel here, also if it runs without its web panel.
 
 Everything goes through ``docker exec -i freeradius-admin python /app/ctl.py``, over SSH (the
-container was radius-admin in 1.8.1 and older; a label finds both): the request is JSON on stdin, as others on the host can see a command, and it can have RADIUS secrets in it.
+container was radius-admin in 1.8.1 and older; a label finds both): the request is JSON on
+stdin, as others on the host can see a command, and it can have RADIUS secrets in it.
 """
 
 from __future__ import annotations
