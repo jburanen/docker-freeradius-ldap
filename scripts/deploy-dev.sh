@@ -9,11 +9,14 @@
 #
 # Here: copy deploy/dev-host.env.example to deploy/dev-host.env (git-ignored).
 # On the host: a git clone with a .env whose COMPOSE_FILE includes
-# docker-compose.build.yml. An account to test with goes into .env.check there
+# docker-compose.build.yml, after docker-compose.yml or, without the web panel,
+# docker-compose.headless.yml. An account to test with goes into .env.check there
 # (git-ignored, chmod 600, values without quotes). Without it, the checks only
 # show that the server answers, not that a good password gets in:
 #   CHECK_USER=someone-in-the-admin-group
 #   CHECK_PASSWORD=...
+# Headless, there is no panel to check: that account is only tried with RADIUS,
+# and DEV_URL is not used.
 #
 # Going back restores the code and images, not the stored rules and clients.
 set -euo pipefail
@@ -38,8 +41,10 @@ if [[ -n $(git status --porcelain --untracked-files=no) ]]; then
 fi
 echo "deploying $(git log -1 --format='%h %s' "$sha")"
 
+said=$(mktemp)
+trap 'rm -f "$said"' EXIT
 "$DEV_SSH_BIN" -o BatchMode=yes -o ConnectTimeout=10 "$DEV_SSH_HOST" \
-  "bash -s -- $sha $(printf '%q' "$DEV_DEPLOY_DIR")" <<'ON_THE_HOST'
+  "bash -s -- $sha $(printf '%q' "$DEV_DEPLOY_DIR")" <<'ON_THE_HOST' | tee "$said"
 set -euo pipefail
 IMAGES=(freeradius-ldap freeradius-ldap-admin)
 LOG=$(mktemp)
@@ -47,7 +52,8 @@ trap 'rm -f "$LOG"' EXIT
 
 quiet() { "$@" > "$LOG" 2>&1 < /dev/null || { tail -n 30 "$LOG" >&2; return 1; }; }
 
-# radiusd runs, the panel answers, and the account in .env.check can sign in.
+# radiusd runs, and unless it is headless, the panel answers and the account in
+# .env.check can sign in.
 check_panel() {
   docker exec -i "${CHECK[@]}" radius-admin python - <<'PY'
 import http.cookiejar, json, os, re, subprocess, sys, time
@@ -60,8 +66,11 @@ user, password = os.environ.get("CHECK_USER"), os.environ.get("CHECK_PASSWORD")
 def check():
     r = subprocess.run([sys.executable, "/app/ctl.py", "status"], input="{}",
                        capture_output=True, text=True, timeout=20)
-    if not json.loads(r.stdout)["data"]["running"]:
+    status = json.loads(r.stdout)["data"]
+    if not status["running"]:
         raise ValueError("radiusd is not running")
+    if not status.get("ui", True):  # older versions always have a panel
+        return "radiusd runs, headless"
     web = urllib.request.build_opener(
         urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
     page = web.open(URL + "/login", timeout=10).read().decode()
@@ -193,7 +202,7 @@ main() {
 main "$@"
 ON_THE_HOST
 
-if [[ -n "$DEV_URL" ]]; then
+if [[ -n "$DEV_URL" ]] && ! grep -qx "ok: radiusd runs, headless" "$said"; then
   curl -fsS -m 15 -o /dev/null "$DEV_URL/login" \
     || die "it runs, but $DEV_URL does not answer from here"
   echo "ok: $DEV_URL"
