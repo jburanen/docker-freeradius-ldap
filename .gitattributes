@@ -1,28 +1,11 @@
-# FreeRADIUS configs, LDIF, and compose files must keep LF endings —
-# CRLF breaks parsing inside the Linux containers.
-* text=auto
-*.sh text eol=lf
-*.yml text eol=lf
-*.yaml text eol=lf
-*.ldif text eol=lf
-*.md text eol=lf
-.env.example text eol=lf
-.gitignore text eol=lf
-.gitattributes text eol=lf
-.claudeignore text eol=lf
-freeradius/** text eol=lf
-web/** text eol=lf
+# Everything that is text has LF line endings, also in a checkout on Windows:
+# these files run in Linux containers and shells, where CRLF breaks them
+# (FreeRADIUS configs, scripts, LDIF, .env files).
+* text=auto eol=lf
 
-# Binary assets (favicons, screenshots) must not be line-ending normalized;
-# these come after web/** so `binary` (= -text) wins for them.
 *.png binary
 *.ico binary
 *.jpg binary
 *.jpeg binary
 *.gif binary
 *.webp binary
-
-tests/** text eol=lf
-majakka-plugin/** text eol=lf
-.github/** text eol=lf
-.dockerignore text eol=lf
