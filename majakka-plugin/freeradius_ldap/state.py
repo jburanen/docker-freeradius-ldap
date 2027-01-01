@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 
 Kind = Literal["rules", "clients"]
 GRACE = 3  # seconds
+HEADLESS = "headless"  # the key of the turns of all that have no group
 
 
 class Applied(BaseModel):
@@ -43,6 +44,8 @@ class Status(BaseModel):
     version: str
     freeradius_version: str | None = None
     running: bool
+    ui: bool = True  # whether its web panel runs: always, in versions that do not say
+    first_client: bool = False  # any device can use the secret of the first run
     peers: list[Peer] = Field(default_factory=list)
     queued: dict[str, list[str]] = Field(default_factory=dict)
     rules: Applied
@@ -68,6 +71,10 @@ class Instance:
         return bool(self.problem) or (self.status is not None and not self.status.running)
 
     @property
+    def headless(self) -> bool:
+        return self.status is not None and not self.status.ui
+
+    @property
     def pending(self) -> bool:
         s = self.status
         return s is not None and (s.rules.pending or s.clients.pending)
@@ -82,6 +89,10 @@ class Group:
     @property
     def alone(self) -> bool:
         return len(self.members) == 1
+
+    @property
+    def chosen(self) -> bool:
+        return self.key.startswith("name:")
 
 
 def groups_of(instances: Sequence[Instance], chosen: Mapping[str, str]) -> list[Group]:
@@ -112,6 +123,29 @@ def groups_of(instances: Sequence[Instance], chosen: Mapping[str, str]) -> list[
         name = first.name if len(members) == 1 else f"Cluster of {first.name}"
         found.append(Group(f"host:{first.host_id}", name, tuple(i.host_id for i in members)))
     return sorted(found, key=lambda g: (g.alone, g.name))
+
+
+def turn_of(group: Group, groups: Iterable[Group], instances: Mapping[str, Instance]) -> Group:
+    """Those that take turns with the members of ``group``. Headless instances keep no lists of
+    each other, so nothing tells which of them form a cluster. Until a user puts them in groups,
+    all of them count as one, with any cluster that one of them is still in."""
+
+    def unsure(g: Group) -> bool:
+        return not g.chosen and any(instances[i].headless for i in g.members)
+
+    if not unsure(group):
+        return group
+    return Group(HEADLESS, "", tuple(i for g in groups if unsure(g) for i in g.members))
+
+
+def without_group(groups: Iterable[Group], instances: Mapping[str, Instance]) -> list[Instance]:
+    """The headless instances that a user should put in groups, if there are several."""
+    found = [
+        instances[g.members[0]]
+        for g in groups
+        if g.alone and not g.chosen and instances[g.members[0]].headless
+    ]
+    return found if len(found) > 1 else []
 
 
 def differs(kind: Kind, members: Iterable[Instance]) -> bool:
@@ -184,18 +218,25 @@ class Turns:
         self._rolls: dict[tuple[str, str], _Roll] = {}
 
     @asynccontextmanager
-    async def take(self, group: Group, action: str, name: str) -> AsyncIterator[None]:
-        """Raise in it if it failed."""
+    async def take(self, group: Group, action: str, name: str, since: float) -> AsyncIterator[None]:
+        """Raise in it if it failed. ``since``: when its part of the job began, by monotonic()."""
         roll = self._rolls.setdefault((group.key, action), _Roll())
-        if roll.failed and not roll.active and monotonic() > roll.until:
+        if roll.failed and not roll.active and since > roll.until:
             roll.failed = ""  # that was an earlier job
         roll.active += 1
         try:
             async with self._locks.setdefault(group.key, asyncio.Lock()):
                 if roll.failed and not group.alone:
+                    which, more = f"{roll.failed} of the same group", ""
+                    if group.key == HEADLESS:
+                        which = roll.failed
+                        more = (
+                            " Headless instances without a group count as one group: set their "
+                            "groups if they do not belong together."
+                        )
                     raise HaltedError(
-                        f"Nothing was changed on {name}, as {roll.failed} of the same group "
-                        "failed. Correct that first, or choose only the others."
+                        f"Nothing was changed on {name}, as {which} failed. Correct that first, "
+                        f"or choose only the others.{more}"
                     )
                 try:
                     yield

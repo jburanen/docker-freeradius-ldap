@@ -190,3 +190,39 @@ def test_cluster_api_takes_the_lock_again():
     with engine.config_lock(), engine.config_lock():
         pass
     assert engine._config_depth == 0
+
+
+def test_status_says_the_mode(monkeypatch):
+    assert ok("status")["ui"] is True
+    monkeypatch.setattr(engine, "UI_ENABLED", False)
+    assert ok("status")["ui"] is False
+
+
+def test_first_client_until_another_is_applied():
+    assert ok("status")["first_client"]
+    ok("apply", kind="clients")
+    item = ok("export")["clients"][0]
+    # Its name does not matter.
+    ok("upsert", kind="clients", item={**item, "name": "all"}, match={"name": "default"})
+    ok("apply", kind="clients")
+    assert ok("status")["first_client"]
+    ok("upsert", kind="clients", item={**item, "secret": "other"}, match={"name": "all"})
+    assert ok("status")["first_client"]  # the server still has the old one
+    ok("apply", kind="clients")
+    assert not ok("status")["first_client"]
+
+
+@pytest.mark.parametrize("change", [
+    {"cidrs": ["192.0.2.0/24"]}, {"secret": "other"}, {"enabled": False}])
+def test_not_the_first_client(change):
+    engine.save_clients([{**engine.default_clients()[0], **change}, PROFILE])
+    assert not ok("status")["first_client"]
+
+
+def test_first_client_among_others():
+    first = engine.default_clients()[0]
+    engine.save_clients([PROFILE, {**first, "cidrs": ["192.0.2.1", "0.0.0.0/0"]}])
+    assert ok("status")["first_client"]
+    # The network of one and the secret of another are not one client.
+    engine.save_clients([{**first, "secret": "x"}, {**first, "name": "b", "cidrs": ["192.0.2.1"]}])
+    assert not ok("status")["first_client"]

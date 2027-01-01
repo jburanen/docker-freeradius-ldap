@@ -13,6 +13,19 @@ rejected.
 **Rejected alternatives:** ...
 ```
 
+## 2027-01-01 — Headless mode: radius-admin without its web panel
+**Decided:** `RADIUS_ADMIN_UI=off` in the same image and container, set by a
+second compose file that replaces docker-compose.yml (same services, containers
+and volumes). `main.py` chooses; headless only needs the engine. The queue of
+changes for peers is kept, not sent or deleted. In the plugin, headless
+instances without a group that a user chose share one turn for restarts, with any
+cluster that one of them is in, and a host is read again before its turn.
+**Why:** the plugin can then be the only way in, without a port or sign-in.
+Nothing tells which headless instances back each other up, so restarting all of
+them one at a time is the only safe default.
+**Rejected alternatives:** a Compose profile or override file (more than one file
+or flag to deploy); a third image; syncing without the panel (needs its port).
+
 ## 2027-01-01 — Panel split into engine, cluster sync and web part
 **Decided:** `engine.py` (standard library only), `sync.py` and `app.py`; ctl.py
 imports only the engine. The engine reads peers.json and pending.json, because

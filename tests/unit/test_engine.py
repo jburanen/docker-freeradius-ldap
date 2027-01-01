@@ -6,6 +6,7 @@ import pathlib
 import subprocess
 import sys
 import threading
+import time
 
 import engine
 import pytest
@@ -27,10 +28,71 @@ def bare(tmp_path):
         (tmp_path / "lib" / "fcntl.py").write_text("LOCK_EX = 2\ndef flock(f, how): pass\n")
         env["PYTHONPATH"] = str(tmp_path / "lib")
 
-    def run(*args, **req):
+    def run(*args, more=None, **req):
+        env.update(more or {})
         return subprocess.run([sys.executable, "-S", *args], input=json.dumps(req), env=env,
                               cwd=tmp_path, text=True, capture_output=True, timeout=60)
+    run.env = env
     return run
+
+
+def test_headless(bare, tmp_path):
+    """main.py without the panel: no installed packages, and none of its settings."""
+    queue = {"pending": {"http://r2:8080": {"rules": {"payload": []}}}}
+    (tmp_path / "data" / "pending.json").write_text(json.dumps(queue))
+    (tmp_path / "clients" / "clients.conf").touch()  # or it waits for radiusd
+    env = {**bare.env, "RADIUS_ADMIN_UI": "off", "CLUSTER_SECRET": "cluster"}
+    log = tmp_path / "logs" / "auth.log"
+    process = subprocess.Popen([sys.executable, "-S", str(APP / "main.py")], env=env,
+                               cwd=tmp_path, stderr=subprocess.PIPE)
+    try:
+        authorize, end = tmp_path / "files" / "authorize", time.monotonic() + 20
+        conf = tmp_path / "clients" / "clients.conf"
+        while not (authorize.exists() and conf.stat().st_size) and time.monotonic() < end:
+            time.sleep(0.05)
+        assert "client default {" in conf.read_text()
+        time.sleep(0.3)
+        assert process.poll() is None  # it stays
+    finally:
+        process.kill()
+        process.communicate()
+    text = log.read_text()
+    assert "WARNING radius-admin: CLUSTER_SECRET is set" in text
+    assert "queued for http://r2:8080 (rules) will NOT be sent" in text
+    assert json.loads((tmp_path / "data" / "pending.json").read_text()) == queue
+
+
+def test_headless_does_not_load_the_panel(bare, tmp_path):
+    code = (f"import sys; sys.path.insert(0, {str(APP)!r}); import main; "
+            "main.engine.startup = lambda: None; main.threading.Event.wait = lambda self: None; "
+            "main.main(); print(*sorted({'app', 'engine', 'sync'} & set(sys.modules)))")
+    r = bare("-c", code, more={"RADIUS_ADMIN_UI": "off"})
+    assert r.stdout.split() == ["engine"], r.stderr
+    assert "WARNING" not in r.stderr  # no cluster, so nothing to warn about
+
+
+@pytest.mark.parametrize(("value", "on"), [
+    (None, True), ("", True), ("on", True), ("yes", True), ("of", True),
+    ("off", False), (" OFF ", False), ("false", False), ("no", False), ("0", False)])
+def test_the_panel_is_on_unless_turned_off(bare, value, on):
+    code = (f"import sys; sys.path.insert(0, {str(APP)!r}); import types, main; "
+            "sys.modules['app'] = types.SimpleNamespace(main=lambda: print('panel')); "
+            "main.headless = lambda: print('headless'); main.main()")
+    r = bare("-c", code, more={} if value is None else {"RADIUS_ADMIN_UI": value})
+    assert r.stdout.split() == ["panel" if on else "headless"], r.stderr
+    assert ("neither on nor off" in r.stderr) == (value == "of")
+
+
+def test_compose_files_differ_only_in_the_panel():
+    def lines(name):
+        text = (APP.parents[1] / name).read_text(encoding="utf-8")
+        return [x for x in text.splitlines() if x.strip() and not x.strip().startswith("#")]
+
+    full, headless = lines("docker-compose.yml"), lines("docker-compose.headless.yml")
+    port = full.index('      - "0.0.0.0:${ADMIN_PORT:-8080}:8080"')
+    assert full[port - 1] == "    ports:"
+    full[port - 1:port + 1] = ["    environment:", '      RADIUS_ADMIN_UI: "off"']
+    assert full == headless
 
 
 def test_ctl_needs_only_the_standard_library(bare, tmp_path):

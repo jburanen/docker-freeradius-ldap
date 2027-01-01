@@ -1,18 +1,19 @@
 # FreeRADIUS
 
 Controls deployments of [docker-freeradius-ldap](https://github.com/jburanen/docker-freeradius-ldap) from one place:
-standalone ones, whole clusters, or any selection of them. Their own web panels keep working next to it.
+standalone ones, whole clusters, or any selection of them. Their own web panels keep working next to it, or can be
+[turned off](https://github.com/jburanen/docker-freeradius-ldap#with-or-without-the-web-panel) (headless).
 
 ## What it needs
 
-- Majakka with plugin API 9.10 or newer.
+- Majakka with plugin API 9.17 or newer.
 - Each **Docker host** as a Linux host in Majakka, with this plugin chosen on it, or the tag `freeradius`.
 - Version **1.8.0** or newer of the deployment. Older ones have to be
   [upgraded by hand](https://github.com/jburanen/docker-freeradius-ldap#moving-from-a-git-clone-174-and-older) once.
 - An account that may use Docker, by its group or with sudo. That is as good as root on the host.
 
 One deployment per host is supported. There is no port or key to set up: the plugin works over SSH, and runs the management
-tool in the container of the web panel with `docker exec`.
+tool in the `radius-admin` container with `docker exec`, whether its web panel is on or off.
 
 ## Import
 
@@ -30,7 +31,14 @@ On the **Plugins** page of Majakka, import `majakka-freeradius-ldap.tgz` from th
 Click an instance for its own page, with details and logs. Two widgets count the instances where RADIUS is down and those with
 changes that are not applied.
 
-**Clusters** are found by the lists of members that the panels have. Another group can be set for each host, in its details.
+**Clusters** are found by the lists of members that the panels have. Another group can be set for each host, in its settings.
+
+**Headless instances** keep no such lists, so set a group for those that stand in for each other. Until then, all headless
+instances without a group count as one: they are restarted one at a time, and a failure stops the rest. The page names them if
+there are several. Give independent ones groups of their own to have them done at the same time.
+
+The page also warns while an instance still has **the client profile of the first run**, which accepts any address with a publicly
+known secret. The warning goes away once another one is applied. Versions before 1.9.0 do not report this.
 
 ## Saving and applying
 
@@ -54,8 +62,9 @@ All of these are jobs, and can be steps in workflows.
 - In a group, everything that restarts RADIUS is done **on one instance at a time**. After one that failed, the others are left as
   they are, so that a bad change does not stop them all. To go on without the one that failed, select only the others.
 - An instance that cannot be reached is reported as failed. It does **not** catch up later by itself, unlike after an apply in the
-  web panel: apply or copy again once it is back.
-- The web panel shows these changes as made by "Majakka". Which user it was is in the activity log of Majakka.
+  web panel: apply or copy again once it is back. For headless instances there is no other way.
+- The log of the instance and its web panel show who made these changes, such as "alice (Majakka)". What a schedule or an event
+  started is by "system (Majakka)". Setting the version is only in the activity log of Majakka.
 
 ## What it stores
 

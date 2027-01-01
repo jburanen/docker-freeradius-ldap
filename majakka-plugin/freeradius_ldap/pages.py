@@ -22,11 +22,15 @@ from majakka.core.plugins import (
     utc_text,
 )
 
-from .state import Group, Instance, Item, Kind, differs, items_of
+from .state import Group, Instance, Item, Kind, differs, items_of, without_group
 
 ID = "freeradius_ldap"
 ALL = "all"
 LOGS = {"auth": "Authentication", "freeradius": "FreeRADIUS daemon"}
+FIRST_CLIENT = (
+    "The client profile of the first run is still in use: any device can ask RADIUS, with a secret "
+    "that is publicly known. Change its networks and its secret, and apply that."
+)
 _EMPTY = (
     "No instances yet. On the Hosts page, choose this plugin on each Docker host that runs "
     "docker-freeradius-ldap, or give it the tag freeradius."
@@ -75,6 +79,20 @@ def _health(one: Instance) -> Cell:
     return Cell(text="Running", status=HealthStatus.OK)
 
 
+def _warnings(instances: Mapping[str, Instance], groups: Sequence[Group]) -> list[Text]:
+    """About all instances, whatever the table shows now."""
+    found = []
+    if some := [i.name for i in instances.values() if i.status and i.status.first_client]:
+        found.append(f"{FIRST_CLIENT} This goes for {', '.join(some)}.")
+    if some := [i.name for i in without_group(groups, instances)]:
+        found.append(
+            f"These headless instances have no group: {', '.join(some)}. Majakka cannot see which "
+            "of them belong together, so it restarts all of them one at a time, and stops at the "
+            "first failure. Set a group in the settings of each host."
+        )
+    return [Text(text=t, status=HealthStatus.WARNING) for t in found]
+
+
 def page_of(host_id: str) -> str:
     return f"/plugins/{ID}/hosts/{quote(host_id, safe='')}"
 
@@ -117,6 +135,7 @@ def instances_panel(
     clusters = [g for g in groups if not g.alone and set(g.members) <= shown]
     return PanelContent(
         blocks=[
+            *_warnings(instances, groups),
             Table(
                 columns=[
                     "Instance",
@@ -154,7 +173,7 @@ def instances_panel(
                     for n, g in enumerate(clusters)
                 ],
                 fields=fields,
-            )
+            ),
         ]
     )
 
@@ -221,10 +240,13 @@ def host_panel(one: Instance, group: Group, all_: Mapping[str, Instance]) -> Pan
     if s is None:
         blocks.append(Text(text="It was not read yet."))
     else:
+        if s.first_client:
+            blocks.append(Text(text=FIRST_CLIENT, status=HealthStatus.WARNING))
         blocks += [
             Text(label="RADIUS", text="Running" if s.running else "Down"),
             Text(label="Name of the node", text=s.name),
             Text(label="Group", text="Standalone" if group.alone else group.name),
+            Text(label="Web panel", text="On" if s.ui else "Off (headless)"),
             Text(label="Version", text=s.version),
             Text(label="FreeRADIUS", text=s.freeradius_version or "Not known"),
         ]
@@ -237,7 +259,10 @@ def host_panel(one: Instance, group: Group, all_: Mapping[str, Instance]) -> Pan
         if others := [p.name or p.url for p in s.peers if p.url not in known]:
             blocks.append(Text(label="Members that Majakka does not have", text=", ".join(others)))
         for url, kinds in s.queued.items():
-            blocks.append(Text(label="Waits for a member", text=f"{url}: {', '.join(kinds)}"))
+            text = f"{url}: {', '.join(kinds)}"
+            if not s.ui:
+                text += ". Not sent while the web panel is off: apply it there by hand"
+            blocks.append(Text(label="Waits for a member", text=text))
     params = {"host": one.host_id}
     blocks.append(
         Buttons(

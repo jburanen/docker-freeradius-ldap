@@ -1,0 +1,68 @@
+# The whole stack without the web panel ("headless"): it publishes no panel port,
+# and is managed with the Majakka plugin, or with ctl.py on this host. Save it as
+# docker-compose.yml. That file and a .env (copy .env.example) are all you need:
+#   docker compose up -d
+#
+# To switch an existing deployment to this or back, only replace its
+# docker-compose.yml, in the same directory: Compose names the volumes after it.
+# Apart from the panel it must stay the same as the other file (there is a test).
+#
+# Upgrading: set STACK_VERSION in .env, then `docker compose pull` and
+# `docker compose up -d`.
+services:
+  freeradius:
+    image: ghcr.io/jburanen/freeradius-ldap:${STACK_VERSION:-1.8.1}
+    container_name: freeradius
+    env_file: .env
+    ports:
+      - "0.0.0.0:${RADIUS_AUTH_PORT:-1812}:1812/udp"
+      - "0.0.0.0:${RADIUS_ACCT_PORT:-1813}:1813/udp"
+    volumes:
+      # Generated clients.conf, written by radius-admin.
+      - radius-clients:/etc/raddb/clients-generated
+      # Shared with radius-admin, which writes the generated 'authorize'
+      # users file here (custom reply attributes per LDAP group).
+      - radius-policy:/opt/etc/raddb/mods-config/files
+      # Server log, shared read/write with radius-admin (reading + rotation).
+      # Deliberately not /var/log/radius: that would drag radacct into the
+      # volume.
+      - radius-logs:/logs
+      # Log/panel timestamps in the Docker host's timezone (Linux hosts).
+      - /etc/localtime:/etc/localtime:ro
+      # To replace a config file of the image with your own, mount it, e.g.:
+      #- ./my-inner-tunnel:/etc/raddb/sites-available/inner-tunnel:ro
+    restart: unless-stopped
+
+  # Manages RADIUS clients and custom reply attributes, here without its web
+  # panel. It needs none of the settings of the panel, such as ADMIN_GROUP.
+  radius-admin:
+    image: ghcr.io/jburanen/freeradius-ldap-admin:${STACK_VERSION:-1.8.1}
+    container_name: radius-admin
+    env_file: .env
+    environment:
+      RADIUS_ADMIN_UI: "off"
+    volumes:
+      - radius-policy:/radius-files
+      - admin-data:/data
+      - radius-logs:/logs
+      - radius-clients:/radius-clients
+      - /etc/localtime:/etc/localtime:ro
+    # Share the freeradius PID namespace so the admin app can signal radiusd
+    # after changes are applied.
+    pid: "service:freeradius"
+    depends_on:
+      freeradius:
+        condition: service_started
+        # Its PID namespace is gone when freeradius is restarted or recreated.
+        restart: true
+    restart: unless-stopped
+
+volumes:
+  # Generated FreeRADIUS users file, written by radius-admin, read by freeradius
+  radius-policy:
+  # radius-admin rule definitions and apply state
+  admin-data:
+  # radiusd log file (tee'd copy of stdout), rotated by radius-admin
+  radius-logs:
+  # Generated clients.conf, written by radius-admin, $-INCLUDEd by freeradius
+  radius-clients:

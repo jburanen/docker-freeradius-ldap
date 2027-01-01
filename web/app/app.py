@@ -952,7 +952,7 @@ def startup():
         sync.start()
 
 
-if __name__ == "__main__":
+def main():
     from waitress import serve
 
     startup()

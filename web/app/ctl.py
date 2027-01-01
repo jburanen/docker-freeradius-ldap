@@ -109,6 +109,8 @@ def cmd_status(req):
         "version": engine.ADMIN_VERSION,
         "freeradius_version": engine.freeradius_version(),
         "running": engine.find_radiusd_pid() is not None,
+        "ui": engine.UI_ENABLED,
+        "first_client": engine.first_client_in_use(),
         "cluster": bool(engine.CLUSTER_SECRET),
         "peers": engine.load_peers(),
         "queued": {url: sorted(kinds) for url, kinds in engine.load_pending().items()

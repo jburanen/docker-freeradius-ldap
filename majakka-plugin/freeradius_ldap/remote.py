@@ -1,4 +1,5 @@
-"""The Docker host: finding the containers, and asking the management tool in the panel's one.
+"""The Docker host: finding the containers, and asking the management tool in radius-admin. That
+container is called the panel here, also if it runs without its web panel.
 
 Everything goes through ``docker exec -i radius-admin python /app/ctl.py``, over SSH: the request is
 JSON on stdin, as others on the host can see a command, and it can have RADIUS secrets in it.
@@ -92,7 +93,7 @@ def parse_answer(stdout: str, stderr: str) -> Any:
         last = (stderr.strip() or stdout.strip() or "no answer").splitlines()[-1]
         if "can't open file" in last:
             raise RemoteError(TOO_OLD) from None
-        raise RemoteError(f"The panel did not answer: {last[:200]}") from None
+        raise RemoteError(f"The management tool did not answer: {last[:200]}") from None
     if protocol != PROTOCOL:
         raise RemoteError("This version of the deployment needs a newer version of the plugin.")
     if not ok:

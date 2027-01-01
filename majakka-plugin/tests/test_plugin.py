@@ -43,7 +43,7 @@ def shown(content):
 
 async def rows(world, panel, **view):
     content = await world.plugin.panel_view(panel, view)
-    table = content.blocks[0]
+    table = content.blocks[-1]
     return [
         dict(zip(table.columns, [getattr(c, "text", c) for c in row], strict=True))
         for row in table.rows
@@ -249,10 +249,8 @@ async def test_copy_shows_what_changes_and_asks(world):
     assert world.trace == [("b", "apply", "clients"), ("b", "apply", "rules")]
 
 
-async def test_one_member_at_a_time_and_stop_at_a_failure(world):
-    names = ["a", "b", "c"]
-    world.add(*names, cluster=True)
-    world.add("solo")
+def watch_restarts(world, *names):
+    """How many of them restart at the same time, at most."""
     busy = {"now": 0, "most": 0}
     for name in names:
         host = world.hosts[name]
@@ -268,6 +266,14 @@ async def test_one_member_at_a_time_and_stop_at_a_failure(world):
             return await real(command, **kw)
 
         host.run = slow
+    return busy
+
+
+async def test_one_member_at_a_time_and_stop_at_a_failure(world):
+    names = ["a", "b", "c"]
+    world.add(*names, cluster=True)
+    world.add("solo")
+    busy = watch_restarts(world, *names)
     # Nothing was read yet: it finds out that they are a cluster first.
     assert all(r.ok for r in await run(world, "restart", *names))
     assert busy["most"] == 1
@@ -279,6 +285,189 @@ async def test_one_member_at_a_time_and_stop_at_a_failure(world):
     assert [t[0] for t in world.trace if t[0] != "solo"] == ["a"]
     late = (await run(world, "restart", "c"))[0]  # core only lets five start at a time
     assert not late.ok
+
+
+RESTARTS = pytest.mark.parametrize(
+    ("action", "inputs"),
+    [("restart", {}), ("apply_clients", {}), ("copy", {"source": "src"})],
+)
+
+
+@RESTARTS
+@pytest.mark.parametrize("read", [False, True])
+async def test_headless_without_group_never_restart_together(world, action, inputs, read):
+    world.add("a", "b", "c", headless=True)
+    world.add("src")
+    if read:
+        await world.read()
+    app = world.hosts["src"].app
+    app.save_clients([{**app.default_clients()[0], "cidrs": ["192.0.2.0/24"]}])
+    busy = {"now": 0, "most": 0}
+    for name in ("a", "b", "c"):
+        host = world.hosts[name]
+
+        async def slow(command, real=host.run, **kw):
+            restarts = command.endswith((" restart", " apply"))
+            busy["now"] += restarts
+            busy["most"] = max(busy["most"], busy["now"])
+            await asyncio.sleep(0.01)
+            busy["now"] -= restarts
+            return await real(command, **kw)
+
+        host.run = slow
+    assert all(r.ok for r in await run(world, action, "a", "b", "c", **inputs))
+    assert busy["most"] == 1 and {t[0] for t in world.trace} == {"a", "b", "c"}
+
+
+@RESTARTS
+async def test_a_failure_stops_the_other_headless_ones(world, action, inputs):
+    world.add("a", "b", "c", headless=True)
+    world.add("src")
+    for name in ("a", "b", "c"):
+        app = world.hosts[name].app
+        app._await_radiusd_up = lambda pid: (False, "it did not come back")
+    results = await run(world, action, "a", "b", "c", **inputs)
+    assert not any(r.ok for r in results)
+    assert len({t[0] for t in world.trace}) == 1  # only the first was touched
+    halted = [r.message for r in results if "Nothing was changed" in r.message]
+    assert len(halted) == 2 and all("without a group" in m for m in halted)
+    late = (await run(world, action, "c", **inputs))[0]  # as core starts only a few at a time
+    assert "Nothing was changed on c" in late.message
+
+
+async def test_a_late_member_that_reads_slowly_is_stopped_too(world, monkeypatch):
+    monkeypatch.setattr(state, "GRACE", 0.05)
+    world.add("a", "b", headless=True)
+    await world.read()
+    world.hosts["a"].app._await_radiusd_up = lambda pid: (False, "no")
+    assert not (await run(world, "restart", "a"))[0].ok
+    real = world.hosts["b"].run
+
+    async def slow(command, **kw):
+        await asyncio.sleep(0.05)
+        return await real(command, **kw)
+
+    world.hosts["b"].run = slow
+    assert "Nothing was changed on b" in (await run(world, "restart", "b"))[0].message
+
+
+async def test_switched_to_headless_since_it_was_read(world):
+    world.add("a", "b")
+    await world.read()
+    busy = watch_restarts(world, "a", "b")
+    await run(world, "restart", "a", "b")
+    assert busy["most"] == 2  # standalone ones with a panel do not wait for each other
+    for h in world.hosts.values():
+        h.app.UI_ENABLED = False
+    busy["most"] = 0
+    assert all(r.ok for r in await run(world, "restart", "a", "b"))
+    assert busy["most"] == 1
+
+
+async def test_headless_groups(world):
+    world.add("a", "b", "c", headless=True)
+    await world.read()
+    notice = "have no group: a, b, c."
+    assert notice in shown(await world.plugin.panel_view("instances", {}))
+    for name, group in (("a", "One"), ("b", "Two")):
+        params = {"host": f"id/{name}", "group": group}
+        await world.plugin.drawer_action("settings", "save_host", params)
+    # One that is left is not several.
+    assert "have no group" not in shown(await world.plugin.panel_view("instances", {}))
+    busy = watch_restarts(world, "a", "b", "c")
+    world.hosts["a"].app._await_radiusd_up = lambda pid: (False, "no")
+    a, b, c = await run(world, "restart", "a", "b", "c")
+    assert not a.ok and b.ok and c.ok and busy["most"] == 3
+
+
+async def test_a_cluster_with_a_headless_member(world):
+    """It goes with the headless ones that could belong to it too."""
+    world.add("a", "b", cluster=True)
+    world.add("c", headless=True)
+    world.hosts["a"].app.UI_ENABLED = False
+    busy = watch_restarts(world, "a", "b", "c")
+    assert all(r.ok for r in await run(world, "restart", "a", "b", "c"))
+    assert busy["most"] == 1
+
+
+async def test_not_restarted_if_its_mode_is_not_known(world):
+    world.add("a", "b", headless=True)
+    for h in world.hosts.values():
+        h.offline = True
+    await asyncio.gather(
+        *(world.plugin.run_action("refresh", h.host, {}) for h in [*world.hosts.values()])
+    )
+    assert all("Cannot connect" in r.message for r in await run(world, "restart", "a", "b"))
+    for h in world.hosts.values():
+        h.offline = False
+    busy = watch_restarts(world, "a", "b")
+    assert all(r.ok for r in await run(world, "restart", "a", "b"))
+    assert busy["most"] == 1
+
+
+async def test_older_versions_have_a_panel(world):
+    world.add("a", "b")
+    for h in world.hosts.values():
+        h.says_mode = False
+    await world.read()
+    page = shown(await world.plugin.panel_view("instances", {}))
+    assert "headless" not in page and "first run" not in page
+    assert "Off" not in shown(await world.plugin.panel_view("host", {"host": "id/a"}))
+    busy = watch_restarts(world, "a", "b")
+    assert all(r.ok for r in await run(world, "restart", "a", "b"))
+    assert busy["most"] == 2
+
+
+async def test_warns_until_the_first_client_is_replaced(world):
+    world.add("a", "b")
+    await world.read()
+
+    async def pages():
+        views = [("instances", {}), ("host", {"host": "id/a"})]
+        return [shown(await world.plugin.panel_view(*v)) for v in views]
+
+    assert all("first run is still in use" in p for p in await pages())
+    await run(world, "apply_clients", "a")
+    edited = {**CLIENT, "name": "default"}
+    assert (await save(world, "client", edited, "a", key="default")).ok
+    assert all("first run is still in use" in p for p in await pages())  # not applied
+    await run(world, "apply_clients", "a")
+    table, host = await pages()
+    assert "goes for b." in table and "first run" not in host
+
+
+async def test_who_did_it_is_in_the_log(world):
+    world.add("a", "b")
+    await world.read()
+    await save(world, "client", CLIENT, "a")
+    world.user = "bob"
+    await run(world, "apply_clients", "a")
+    await run(world, "copy", "b", source="a")
+    world.user = "x" * 200
+    await run(world, "restart", "b")
+    _, token = await drawer(world, "client", "switches")
+    world.user = "carol"
+    params = {"token": token, **tick(world, "a")}
+    await world.plugin.drawer_action("client", "delete_client", params)
+    assert world.hosts["a"].app.load_clients_state()["applied_by"] == "bob (Majakka)"
+    assert world.hosts["b"].app.load_clients_state()["applied_by"] == "bob (Majakka)"
+    said = [json.loads(s).get("by") for h in world.hosts.values() for s in h.requests]
+    assert {s for s in said if s} == {
+        "alice (Majakka)",
+        "bob (Majakka)",
+        "carol (Majakka)",
+        "x" * 80 + " (Majakka)",
+    }
+
+
+async def test_queued_changes_of_a_headless_instance(world):
+    world.add("a", headless=True)
+    app = world.hosts["a"].app
+    queue = {"pending": {"http://old:8080": {"rules": {"payload": []}}}}
+    app.atomic_write(app.PENDING_PATH, json.dumps(queue))
+    await world.read()
+    page = shown(await world.plugin.panel_view("host", {"host": "id/a"}))
+    assert "Not sent while the web panel is off" in page and "Off (headless)" in page
 
 
 async def test_after_a_while_it_is_another_job(world, monkeypatch):
