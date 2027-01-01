@@ -2,7 +2,9 @@ import json
 
 import app
 import ctl
+import engine
 import pytest
+import sync
 
 RULE = {
     "name": "admins",
@@ -54,7 +56,7 @@ def test_edit_keeps_the_secret_and_id():
     changed = {**before, "cidrs": ["198.51.100.0/24"], "secret": None}
     ok("upsert", kind="clients", item=changed, match={"name": "switches"},
        expect=before["revision"])
-    after = app.load_clients()[1]
+    after = engine.load_clients()[1]
     assert after["secret"] == "s3cret" and after["cidrs"] == ["198.51.100.0/24"]
     assert after["id"] == before["id"] and "revision" not in after
     # What the caller saw is no longer so.
@@ -79,7 +81,7 @@ def test_add_does_not_overwrite():
 
 def test_a_new_profile_needs_a_secret():
     assert code("upsert", kind="clients", item={**PROFILE, "secret": None}) == "invalid"
-    assert len(app.load_clients()) == 1
+    assert len(engine.load_clients()) == 1
 
 
 def test_missing_and_create():
@@ -87,14 +89,14 @@ def test_missing_and_create():
     assert ok("upsert", kind="rules", item=RULE, match={"name": "admins"}, create=True)["created"]
     assert code("delete", kind="rules", match={"name": "nope"}) == "missing"
     ok("delete", kind="rules", match={"name": "admins"})
-    assert app.load_rules() == []
+    assert engine.load_rules() == []
 
 
 def test_rules_with_the_same_name_need_an_id():
-    app.save_rules([{**RULE, "id": "a"}, {**RULE, "id": "b"}])
+    engine.save_rules([{**RULE, "id": "a"}, {**RULE, "id": "b"}])
     assert code("delete", kind="rules", match={"name": "admins"}) == "conflict"
     ok("delete", kind="rules", match={"name": "admins", "id": "b"})
-    assert [r["id"] for r in app.load_rules()] == ["a"]
+    assert [r["id"] for r in engine.load_rules()] == ["a"]
 
 
 def test_rule_needs_a_known_profile():
@@ -106,7 +108,7 @@ def test_rule_needs_a_known_profile():
 def test_no_line_breaks_in_the_users_file(field):
     bad = {**RULE, field: 'x\nDEFAULT Auth-Type := Accept'}
     assert code("upsert", kind="rules", item=bad) == "invalid"
-    assert app.validate_rules_payload([bad])
+    assert engine.validate_rules_payload([bad])
 
 
 def test_replace():
@@ -115,25 +117,25 @@ def test_replace():
     assert not ok("replace", kind="clients", items=[{**PROFILE, "id": "q", "enabled": True}])["changed"]
     assert code("replace", kind="clients", items=[{"name": "x"}]) == "invalid"
     assert code("replace", kind="clients", items="x") == "invalid"
-    assert [c["name"] for c in app.load_clients()] == ["switches"]
+    assert [c["name"] for c in engine.load_clients()] == ["switches"]
 
 
 def test_apply_writes_the_files():
     ok("upsert", kind="rules", item=RULE)
     ok("apply", kind="rules", by="Majakka")
-    with open(app.AUTHORIZE_PATH, encoding="utf-8") as f:
+    with open(engine.AUTHORIZE_PATH, encoding="utf-8") as f:
         assert 'Ldap-Group == "netadmins"' in f.read()
-    assert app.load_state()["applied_by"] == "Majakka"
+    assert engine.load_state()["applied_by"] == "Majakka"
 
 
 def test_clients_are_not_applied_for_nothing(monkeypatch):
     ok("apply", kind="clients")
-    monkeypatch.setattr(app, "apply_clients", lambda *a: pytest.fail("restarted"))
+    monkeypatch.setattr(engine, "apply_clients", lambda *a: pytest.fail("restarted"))
     assert "already" in ok("apply", kind="clients")["message"]
 
 
 def test_no_enabled_profile():
-    item = app.load_clients()[0]
+    item = engine.load_clients()[0]
     ok("upsert", kind="clients", item={**item, "enabled": False}, match={"name": "default"})
     assert code("apply", kind="clients") == "invalid"
     ok("delete", kind="clients", match={"name": "default"})
@@ -141,13 +143,13 @@ def test_no_enabled_profile():
 
 
 def test_failed_apply(monkeypatch):
-    monkeypatch.setattr(app, "apply_clients", lambda *a: (False, "rolled back"))
+    monkeypatch.setattr(engine, "apply_clients", lambda *a: (False, "rolled back"))
     answer = call("apply", kind="clients")
     assert (answer["code"], answer["error"]) == ("failed", "rolled back")
 
 
 def test_logs():
-    with open(app.LOG_FILES["freeradius"]["path"], "w", encoding="utf-8") as f:
+    with open(engine.LOG_FILES["freeradius"]["path"], "w", encoding="utf-8") as f:
         f.write("one\ntwo\nthree\n")
     assert ok("logs", log="freeradius", lines=2)["text"] == "two\nthree"
     assert code("logs", log="../x") == "invalid"
@@ -169,9 +171,9 @@ def test_the_panel_still_works():
     form = {"_csrf": "t", "name": "r", "ldap_group": "g", "enabled": "on",
             "attr": "Class", "op": "=", "value": "x"}
     assert c.post("/rules/new", data=form).status_code == 302
-    assert app.load_rules()[0]["name"] == "r"
+    assert engine.load_rules()[0]["name"] == "r"
     c.post("/rules/new", data={**form, "name": "a\nb"})
-    assert len(app.load_rules()) == 1
+    assert len(engine.load_rules()) == 1
     assert c.post("/apply", data={"_csrf": "t"}).status_code == 302
     assert c.post("/clients/apply", data={"_csrf": "t"}).status_code == 302
     for page in ("/", "/clients", "/cluster", "/logs/auth", "/rules/new", "/clients/new"):
@@ -183,8 +185,8 @@ def test_cluster_api_takes_the_lock_again():
     ts = str(int(__import__("time").time()))
     r = app.app.test_client().post("/api/cluster/apply", data=body, headers={
         "Content-Type": "application/json", "X-Cluster-Timestamp": ts,
-        "X-Cluster-Signature": app.cluster_sign(ts, body)})
+        "X-Cluster-Signature": sync.cluster_sign(ts, body)})
     assert r.status_code == 200 and r.json["ok"]
-    with app.config_lock(), app.config_lock():
+    with engine.config_lock(), engine.config_lock():
         pass
-    assert app._config_depth == 0
+    assert engine._config_depth == 0

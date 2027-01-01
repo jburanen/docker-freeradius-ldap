@@ -1,4 +1,4 @@
-"""app.py reads its settings and folders from the environment when it is imported."""
+"""The modules read their settings and folders from the environment when they are imported."""
 
 import os
 import pathlib
@@ -31,7 +31,7 @@ os.environ.update(
     CLUSTER_NODE_URL="http://r1:8080",
 )
 
-import app  # noqa: E402
+import engine  # noqa: E402
 import pytest  # noqa: E402
 
 
@@ -42,9 +42,9 @@ def clean(monkeypatch):
         for f in (_folder / name).iterdir():
             if f.name != "auth.log":  # the log handler has it open
                 f.unlink()
-    monkeypatch.setattr(app, "find_radiusd_pid", lambda: 42)
-    monkeypatch.setattr(app, "freeradius_version", lambda: "3.2.7")
-    monkeypatch.setattr(app, "reload_freeradius", lambda: (True, "reloaded"))
-    monkeypatch.setattr(app, "_signal_restart", lambda: 42)
-    monkeypatch.setattr(app, "_await_radiusd_up", lambda pid: (True, "restarted"))
-    app.save_clients(app.default_clients())
+    monkeypatch.setattr(engine, "find_radiusd_pid", lambda: 42)
+    monkeypatch.setattr(engine, "freeradius_version", lambda: "3.2.7")
+    monkeypatch.setattr(engine, "reload_freeradius", lambda: (True, "reloaded"))
+    monkeypatch.setattr(engine, "_signal_restart", lambda: 42)
+    monkeypatch.setattr(engine, "_await_radiusd_up", lambda pid: (True, "restarted"))
+    engine.save_clients(engine.default_clients())

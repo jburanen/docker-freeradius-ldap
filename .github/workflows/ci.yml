@@ -32,7 +32,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - run: pip install -q -e "./majakka[dev]" flask==3.0.3
+      - run: pip install -q -e "./majakka[dev]"
       - run: majakka plugin-manifest --check majakka-plugin/freeradius_ldap
       - run: ruff check majakka-plugin && ruff format --check majakka-plugin
       - run: mypy --config-file majakka-plugin/pyproject.toml majakka-plugin/freeradius_ldap

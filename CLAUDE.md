@@ -96,7 +96,8 @@ custom RADIUS reply attributes.
   (case-insensitive substring, optional regex, optional invert/"hide
   matches"; re-applied on every refresh against the full tail held in JS —
   the `/tail` endpoint still returns unfiltered text), copytruncate rotation
-  at `RADIUS_LOG_MAX_MB` (default 10) each. Clustering (optional, enabled by a
+  at `RADIUS_LOG_MAX_MB` (default 10) each, checked every minute by a thread of
+  the panel. Clustering (optional, enabled by a
   shared `CLUSTER_SECRET`): peers registered by URL on the Cluster page
   (mutual registration + one-hop list propagation = full mesh from one
   action; peers.json in admin-data). **Both** rules and clients sync — each
@@ -125,9 +126,17 @@ custom RADIUS reply attributes.
   limit_proxy_state, and free-form extra directives; profile names must be
   unique (they seed the client{} block names).
 
+- The code in `web/app/`: `engine.py` has storage, validation, rendering, apply
+  and rollback, startup and the logs; `sync.py` the calls to cluster peers and
+  the retry queue; `app.py` the web part (pages, forms, sessions, LDAP sign-in,
+  the HTTP side of the cluster API). `app.py` uses both others, `sync.py` only
+  the engine. The engine and `ctl.py` must run with the standard library alone
+  and without `ADMIN_GROUP` or `LDAP_*` (tested): a later mode has no panel.
+- The edit forms carry the `revision` of the item they were opened with, and
+  saving is refused (409) if the stored one differs: the check of ctl.py. When
+  a form is shown again after an error, keep the revision it came with.
 - `web/app/ctl.py`: the same operations as the panel from the command line, JSON
-  on stdin and stdout, for `docker exec`. It imports `app.py` and reuses its
-  functions. Panel and ctl.py are two processes that change the same files, so
+  on stdin and stdout, for `docker exec`. Panel and ctl.py are two processes that change the same files, so
   everything that reads, changes and saves rules or clients holds
   `config_lock()` (flock on `/data/.lock`; routes: `@locked_post`). Never call a
   peer while holding it. Its output has a `protocol` number that the plugin
@@ -272,7 +281,7 @@ and creates the GitHub release.
   policies, dictionaries).
 - Config style follows stock FreeRADIUS 3.2 raddb (tabs, `&attribute`
   references in unlang).
-- `ADMIN_VERSION` in `web/app/app.py` is the version of the whole stack, see
+- `ADMIN_VERSION` in `web/app/engine.py` is the version of the whole stack, see
   Releasing.
 - Decision log: `.claude/memory/decisions.md`. Open roadmap: README.
 

@@ -5,6 +5,7 @@
   <h2>{{ 'Edit rule' if rule else 'New rule' }}</h2>
   <form method="post">
     <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    {% if revision is defined %}<input type="hidden" name="revision" value="{{ revision }}">{% endif %}
 
     <div class="row">
       <div>

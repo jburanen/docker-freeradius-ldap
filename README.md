@@ -242,6 +242,9 @@ freeradius/                   # the server image
   raddb/mods-enabled/ldap     #   LDAP module ($ENV-driven)
   raddb/sites-available/      #   outer virtual server and EAP inner tunnel
 web/                          # the admin panel image (Flask)
+  app/app.py                  #   the web pages and the sign-in
+  app/engine.py               #   stores, renders and applies; no web panel needed
+  app/sync.py                 #   keeps the instances of a cluster in sync
   app/ctl.py                  #   the same from the command line, for the plugin
 majakka-plugin/               # the Majakka plugin
 tests/                        # unit tests, and a smoke test with real containers
