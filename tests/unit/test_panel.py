@@ -116,3 +116,24 @@ def test_apply_results_of_the_peers(web, monkeypatch):
         assert "down: unreachable (no route)" in page.text
     assert sorted(engine.load_pending()["http://down"]) == ["clients", "rules"]
     assert ctl.run("status", "")["data"]["queued"] == {"http://down": ["clients", "rules"]}
+
+
+@pytest.mark.parametrize(("commit", "shown"), [
+    ("", None), ("main", None), ("95e66a0", "95e66a0"), ("95E66A0" + "1" * 33, "95e66a0"),
+    ("95e66a0-dirty\n", "95e66a0+"),
+])
+def test_build_number(commit, shown):
+    assert app.build_number(commit) == shown
+
+
+@pytest.mark.parametrize("build", [None, "95e66a0"])
+def test_version_and_build_on_the_pages(web, monkeypatch, build):
+    monkeypatch.setattr(app, "BUILD_NUMBER", build)
+    login = app.app.test_client().get("/login").text
+    header, footer = re.search("<header>.*</header>", login, re.S)[0], login.split("<footer>")[1]
+    assert f"v{engine.ADMIN_VERSION}" in header and "FreeRADIUS 3" not in login
+    assert ("build 95e66a0" in header) == bool(build) and "build" not in footer
+    page = web.get("/clients").text
+    header, footer = re.search("<header>.*</header>", page, re.S)[0], page.split("<footer>")[1]
+    assert f"v{engine.ADMIN_VERSION}" in footer and "class=\"version\"" not in header
+    assert ("build 95e66a0" in footer) == bool(build)

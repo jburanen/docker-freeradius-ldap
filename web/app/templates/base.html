@@ -26,6 +26,7 @@ header { background:#101826; color:#fff; padding:.7rem 1.2rem; display:flex; ali
 header h1 { font-size:1.05rem; margin:0; font-weight:600; }
 header .brand { display:flex; align-items:center; gap:.5rem; }
 header .brand-mark { width:1.5rem; height:1.5rem; flex:0 0 auto; color:#fff; }
+header .version { color:#9fb0c3; font-size:.8rem; }
 header .spacer { flex:1; }
 header .user { color:#9fb0c3; font-size:.85rem; }
 main { max-width: 62rem; margin:1.5rem auto; padding:0 1rem; }
@@ -128,6 +129,9 @@ footer .gh-mark { vertical-align:-0.18em; margin-right:.35em; }
       <path d="M474.9 361c-21.2 0-39.5-14.4-44.8-34.2 13.5 4.8 27.5 7.7 42.4 7.7 21.2 0 38-16.9 38-38 0-21.2-16.9-38-38-38-25.5 0-47.7-20.7-47.7-46.2v-39.5c0-93.4-75.6-169.5-169.5-169.5-93.4 0-169.5 75.6-169.5 169.5v39.5c0 25.5-22.2 46.2-47.7 46.2-21.2 0-38 16.9-38 38 0 21.2 16.9 38 38 38 16.9 0 32.8-3.4 47.2-9.6C80.4 345.6 62.1 361 40 361c-21.2 0-38 16.9-38 38s16.9 38 38 38c33.2 0 63.6-13.5 85.7-35.2V452c0 21.2 16.9 38 38 38s38-16.9 38-38v-71.3h14.9v90.1c0 21.2 16.9 38 38 38s38-16.9 38-38v-90.1h14.9V452c0 21.2 16.9 38 38 38s38-16.9 38-38v-54.9c22.6 24.6 54.4 39.5 90.1 39.5 21.2 0 38-16.9 38-38 1.3-20.8-16-37.6-36.7-37.6m-222.5-92.5c-46.6 0-84.3-37.7-84.3-84.3s37.7-84.3 84.3-84.3 84.3 37.7 84.3 84.3c0 3.6-.3 7.2-.7 10.7-5.1-20-20.6-36.7-41.8-42.4-31.6-8.4-63.6 10.5-71.9 41.7s10.5 63.6 41.7 71.9c1.4.4 2.7.7 4.1.9-5.1 1-10.3 1.5-15.7 1.5"/>
     </svg>
     <h1>RADIUS Admin</h1>
+    {% if request.endpoint == 'login' %}
+    <small class="version">v{{ admin_version }}{% if build_number %} &middot; build {{ build_number }}{% endif %}</small>
+    {% endif %}
   </div>
   {% if session.user %}
   <nav>
@@ -170,6 +174,7 @@ footer .gh-mark { vertical-align:-0.18em; margin-right:.35em; }
 <footer>
   {% if session.user %}
   radius-admin v{{ admin_version }} &middot;
+  {% if build_number %}build {{ build_number }} &middot;{% endif %}
   FreeRADIUS {{ freeradius_version or "(version unavailable)" }} &middot;
   {% endif %}
   <a href="https://github.com/jburanen/docker-freeradius-ldap"><svg class="gh-mark"

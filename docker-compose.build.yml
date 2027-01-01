@@ -1,5 +1,7 @@
 # Builds the images from this repository instead of pulling the release:
 #   docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+# To show the commit as the build number in the panel, run it with
+# COMMIT=$(git describe --always --dirty --exclude '*') before it.
 services:
   freeradius:
     image: freeradius-ldap:dev
@@ -13,3 +15,4 @@ services:
       context: ./web
       args:
         FREERADIUS_IMAGE: ${FREERADIUS_IMAGE:-freeradius/freeradius-server:3.2.7-alpine}
+        COMMIT: ${COMMIT:-}

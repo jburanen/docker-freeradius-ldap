@@ -282,7 +282,9 @@ and creates the GitHub release.
 - Config style follows stock FreeRADIUS 3.2 raddb (tabs, `&attribute`
   references in unlang).
 - `ADMIN_VERSION` in `web/app/engine.py` is the version of the whole stack, see
-  Releasing.
+  Releasing. Development builds also show a build number, the git commit: pass
+  it as `COMMIT` when building with docker-compose.build.yml (see there). Never
+  set it for a release.
 - Decision log: `.claude/memory/decisions.md`. Open roadmap: README.
 
 ## Roadmap (agreed)

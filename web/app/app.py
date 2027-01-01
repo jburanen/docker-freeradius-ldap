@@ -19,6 +19,7 @@ import hmac
 import ipaddress
 import logging
 import os
+import re
 import secrets
 import ssl
 import time
@@ -48,6 +49,17 @@ LDAP_USER_NAME_ATTRIBUTE = engine.env("LDAP_USER_NAME_ATTRIBUTE", "uid")
 LDAP_GROUP_BASE_DN = engine.env("LDAP_GROUP_BASE_DN", required=True)
 LDAP_GROUP_OBJECT_FILTER = engine.env("LDAP_GROUP_OBJECT_FILTER", "(objectClass=groupOfNames)")
 ADMIN_GROUP = engine.env("ADMIN_GROUP", required=True)
+
+
+def build_number(commit):
+    """What a development build shows after the version: the git commit it was
+    made from, with a + if there were uncommitted changes. None for a release."""
+    found = re.fullmatch(r"([0-9a-f]{7,40})(-dirty)?", commit.strip().lower())
+    return found[1][:7] + ("+" if found[2] else "") if found else None
+
+
+# The image has it from the build argument COMMIT, which releases do not set.
+BUILD_NUMBER = build_number(engine.env("RADIUS_ADMIN_COMMIT", ""))
 
 # Presets are inserted client-side into the rule form; attribute names come
 # from dictionaries FreeRADIUS 3.2 loads by default (cisco, checkpoint,
@@ -210,10 +222,11 @@ def format_localtime(iso_ts):
 
 @app.context_processor
 def inject_versions():
-    # Versions are footer-only and gated on login, so the login page does
-    # not disclose what server versions are running.
+    # The login page shows the version and build of the panel, but not that of
+    # the FreeRADIUS server.
     return {
         "admin_version": engine.ADMIN_VERSION,
+        "build_number": BUILD_NUMBER,
         "freeradius_version": engine.freeradius_version() if session.get("user") else None,
     }
 
