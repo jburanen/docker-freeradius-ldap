@@ -12,6 +12,7 @@
 
   <form method="post">
     <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    {% if revision is defined %}<input type="hidden" name="revision" value="{{ revision }}">{% endif %}
 
     <div class="row">
       <div>

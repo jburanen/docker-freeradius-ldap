@@ -18,7 +18,7 @@ import sys
 import time
 import uuid
 
-import app
+import engine
 
 # Raise it when a client of an older version would misread the output.
 PROTOCOL = 1
@@ -42,28 +42,23 @@ def kind_of(req):
 
 
 def load(kind):
-    return app.load_rules() if kind == "rules" else app.load_clients()
+    return engine.load_rules() if kind == "rules" else engine.load_clients()
 
 
 def save(kind, items):
     if kind == "rules":
-        error = app.validate_rules_payload(items)
+        error = engine.validate_rules_payload(items)
     # The last profile may be deleted or disabled, as in the panel: applying
     # that is what is refused.
     elif any(c.get("enabled", True) for c in items if isinstance(c, dict)):
-        error = app.validate_clients_payload(items)
+        error = engine.validate_clients_payload(items)
     else:
         error = None
         for c in items:
-            error = error or app.validate_clients_payload([{**c, "enabled": True}])
+            error = error or engine.validate_clients_payload([{**c, "enabled": True}])
     if error:
         raise CtlError("invalid", error)
-    (app.save_rules if kind == "rules" else app.save_clients)(items)
-
-
-def revision(item):
-    """Changes with anything in the item, also with its secret."""
-    return app.content_hash([item])
+    (engine.save_rules if kind == "rules" else engine.save_clients)(items)
 
 
 def requested_by(req):
@@ -88,7 +83,7 @@ def find(kind, items, match):
 
 
 def check_expected(item, req):
-    if req.get("expect") and revision(item) != req["expect"]:
+    if req.get("expect") and engine.revision(item) != req["expect"]:
         raise CtlError("conflict", f"{item['name']!r} was changed since it was "
                                    "read -- read it again first")
 
@@ -96,12 +91,12 @@ def check_expected(item, req):
 # --- commands ---------------------------------------------------------------
 
 def cmd_status(req):
-    rules, clients = app.load_rules(), app.load_clients()
+    rules, clients = engine.load_rules(), engine.load_clients()
 
     def about(items, state, pending):
         return {
             "count": len(items),
-            "hash": app.content_hash(items),
+            "hash": engine.content_hash(items),
             "pending": pending,
             "applied_at": state.get("applied_at"),
             "applied_by": state.get("applied_by"),
@@ -109,17 +104,17 @@ def cmd_status(req):
         }
 
     return {
-        "name": app.CLUSTER_NODE_NAME,
-        "url": app.CLUSTER_NODE_URL,
-        "version": app.ADMIN_VERSION,
-        "freeradius_version": app.freeradius_version(),
-        "running": app.find_radiusd_pid() is not None,
-        "cluster": bool(app.CLUSTER_SECRET),
-        "peers": app.load_peers(),
-        "queued": {url: sorted(kinds) for url, kinds in app.load_pending().items()
+        "name": engine.CLUSTER_NODE_NAME,
+        "url": engine.CLUSTER_NODE_URL,
+        "version": engine.ADMIN_VERSION,
+        "freeradius_version": engine.freeradius_version(),
+        "running": engine.find_radiusd_pid() is not None,
+        "cluster": bool(engine.CLUSTER_SECRET),
+        "peers": engine.load_peers(),
+        "queued": {url: sorted(kinds) for url, kinds in engine.load_pending().items()
                    if isinstance(kinds, dict)},
-        "rules": about(rules, app.load_state(), app.pending_changes(rules)),
-        "clients": about(clients, app.load_clients_state(), app.clients_pending(clients)),
+        "rules": about(rules, engine.load_state(), engine.pending_changes(rules)),
+        "clients": about(clients, engine.load_clients_state(), engine.clients_pending(clients)),
     }
 
 
@@ -128,7 +123,7 @@ def cmd_export(req):
     for kind in KINDS:
         out[kind] = []
         for item in load(kind):
-            shown = {**item, "revision": revision(item)}
+            shown = {**item, "revision": engine.revision(item)}
             if kind == "clients" and req.get("secrets") is not True:
                 shown["secret"] = None
             out[kind].append(shown)
@@ -146,7 +141,7 @@ def cmd_upsert(req):
     if not name:
         raise CtlError("invalid", "a name is required")
     item["name"] = name
-    with app.config_lock():
+    with engine.config_lock():
         items = load(kind)
         at = find(kind, items, req["match"]) if req.get("match") else None
         if at is None and req.get("match") and req.get("create") is not True:
@@ -155,7 +150,7 @@ def cmd_upsert(req):
                for i, other in enumerate(items)):
             raise CtlError("exists", f"there already is one called {name!r}")
         if kind == "rules" and item.get("nas_profile"):
-            if item["nas_profile"] not in [c["name"] for c in app.load_clients()]:
+            if item["nas_profile"] not in [c["name"] for c in engine.load_clients()]:
                 raise CtlError("missing", f"there is no client profile {item['nas_profile']!r}")
         if at is not None:
             check_expected(items[at], req)
@@ -169,13 +164,13 @@ def cmd_upsert(req):
                 item["id"] = uuid.uuid4().hex[:12]
             items.append(item)
         save(kind, items)
-    app.log.info("%s: %r saved by %s", kind, name, requested_by(req))
-    return {"created": at is None, "revision": revision(item)}
+    engine.log.info("%s: %r saved by %s", kind, name, requested_by(req))
+    return {"created": at is None, "revision": engine.revision(item)}
 
 
 def cmd_delete(req):
     kind = kind_of(req)
-    with app.config_lock():
+    with engine.config_lock():
         items = load(kind)
         at = find(kind, items, req.get("match"))
         if at is None:
@@ -183,7 +178,7 @@ def cmd_delete(req):
         check_expected(items[at], req)
         gone = items.pop(at)
         save(kind, items)
-    app.log.info("%s: %r deleted by %s", kind, gone["name"], requested_by(req))
+    engine.log.info("%s: %r deleted by %s", kind, gone["name"], requested_by(req))
     return {}
 
 
@@ -192,52 +187,52 @@ def cmd_replace(req):
     if not isinstance(items, list) or not all(isinstance(i, dict) for i in items):
         raise CtlError("invalid", "items must be a list of objects")
     items = [{k: v for k, v in i.items() if k != "revision"} for i in items]
-    with app.config_lock():
-        changed = app.content_hash(items) != app.content_hash(load(kind))
+    with engine.config_lock():
+        changed = engine.content_hash(items) != engine.content_hash(load(kind))
         if changed:
             save(kind, items)
-    app.log.info("%s: all replaced by %s", kind, requested_by(req))
+    engine.log.info("%s: all replaced by %s", kind, requested_by(req))
     return {"changed": changed}
 
 
 def cmd_apply(req):
     kind, by = kind_of(req), requested_by(req)
-    with app.config_lock():
+    with engine.config_lock():
         items = load(kind)
         if kind == "rules":
-            ok, message = app.apply_rules_locally(items, by, time.time())
-        elif not any(c.get("enabled", True) and app.profile_cidrs(c) for c in items):
+            ok, message = engine.apply_rules_locally(items, by, time.time())
+        elif not any(c.get("enabled", True) and engine.profile_cidrs(c) for c in items):
             raise CtlError("invalid", "no enabled profile with a CIDR: the server "
                                       "would reject every request")
         # Clients need a restart of radiusd: not for nothing.
-        elif not app.clients_pending(items) and req.get("force") is not True:
+        elif not engine.clients_pending(items) and req.get("force") is not True:
             return {"message": "already applied (no restart needed)"}
         else:
-            ok, message = app.apply_clients(items, by, time.time())
-    app.log.info("%s apply by %s: %s", kind, by, message)
+            ok, message = engine.apply_clients(items, by, time.time())
+    engine.log.info("%s apply by %s: %s", kind, by, message)
     if not ok:
         raise CtlError("failed", message)
     return {"message": message}
 
 
 def cmd_restart(req):
-    with app.config_lock():
-        ok, message = app._await_radiusd_up(app._signal_restart())
-    app.log.info("radiusd restart by %s: %s", requested_by(req), message)
+    with engine.config_lock():
+        ok, message = engine._await_radiusd_up(engine._signal_restart())
+    engine.log.info("radiusd restart by %s: %s", requested_by(req), message)
     if not ok:
         raise CtlError("failed", message)
     return {"message": message}
 
 
 def cmd_logs(req):
-    info = app.LOG_FILES.get(req.get("log"))
+    info = engine.LOG_FILES.get(req.get("log"))
     if info is None:
-        raise CtlError("invalid", f"log must be one of {', '.join(app.LOG_FILES)}")
+        raise CtlError("invalid", f"log must be one of {', '.join(engine.LOG_FILES)}")
     try:
         lines = min(max(int(req.get("lines") or 200), 1), MAX_LOG_LINES)
     except (TypeError, ValueError):
         raise CtlError("invalid", "lines must be a number") from None
-    text = app.read_log_tail(info["path"]) or ""
+    text = engine.read_log_tail(info["path"]) or ""
     return {"text": "\n".join(text.splitlines()[-lines:])}
 
 

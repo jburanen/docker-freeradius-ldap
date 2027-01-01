@@ -16,7 +16,7 @@ jobs:
       - name: The tag, the panel and the compose file have the same version
         run: |
           version="${GITHUB_REF_NAME#v}"
-          grep -qxF "ADMIN_VERSION = \"$version\"" web/app/app.py
+          grep -qxF "ADMIN_VERSION = \"$version\"" web/app/engine.py
           test "$(grep -cF "\${STACK_VERSION:-$version}" docker-compose.yml)" = 2
 
   ci:

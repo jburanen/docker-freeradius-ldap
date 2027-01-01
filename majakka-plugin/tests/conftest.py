@@ -34,16 +34,10 @@ class Result:
 
 
 def load_ctl(folder, name, monkeypatch):
-    """Its own copy of app.py and ctl.py, as they keep their folders in globals."""
+    """Its own copy of engine.py and ctl.py, as they keep their folders in globals."""
     for sub in ("data", "files", "clients", "logs"):
         (folder / sub).mkdir(parents=True)
     values = {
-        "LDAP_SERVER": "ldap://127.0.0.1:1",
-        "LDAP_BIND_DN": "cn=x",
-        "LDAP_BIND_PASSWORD": "x",
-        "LDAP_USER_BASE_DN": "dc=x",
-        "LDAP_GROUP_BASE_DN": "dc=x",
-        "ADMIN_GROUP": "admins",
         "ADMIN_DATA_DIR": str(folder / "data"),
         "RADIUS_FILES_DIR": str(folder / "files"),
         "RADIUS_CLIENTS_DIR": str(folder / "clients"),
@@ -54,10 +48,10 @@ def load_ctl(folder, name, monkeypatch):
     }
     for key, value in values.items():
         monkeypatch.setitem(os.environ, key, value)
-    for module in ("app", "ctl"):
+    for module in ("engine", "ctl"):
         sys.modules.pop(module, None)
     ctl = importlib.import_module("ctl")
-    app = ctl.app
+    app = ctl.engine
     app.find_radiusd_pid = lambda: 42
     app.freeradius_version = lambda: "3.2.7"
     app.reload_freeradius = lambda: (True, "reloaded")
@@ -70,7 +64,7 @@ def load_ctl(folder, name, monkeypatch):
 class DockerHost:
     def __init__(self, name, ctl, trace):
         self.host = Host(id=f"id/{name}", name=name, connection=Connection(address=name))
-        self.ctl, self.app, self.trace = ctl, ctl.app, trace
+        self.ctl, self.app, self.trace = ctl, ctl.engine, trace
         self.version, self.offline, self.labelled = "1.8.0", False, True
         self.docker_group = True
         self.bad_versions = set()
@@ -132,7 +126,7 @@ class World:
             ctl = load_ctl(self._folder / name, name, self._monkeypatch)
             if cluster:
                 peers = [{"name": n, "url": f"http://{n}:8080"} for n in names if n != name]
-                ctl.app.save_peers(peers)
+                ctl.engine.atomic_write(ctl.engine.PEERS_PATH, json.dumps({"peers": peers}))
             self.hosts[name] = DockerHost(name, ctl, self.trace)
 
     async def _open(self, host):

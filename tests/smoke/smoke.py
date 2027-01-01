@@ -23,7 +23,7 @@ import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 HERE = ROOT / "tests" / "smoke"
-VERSION = re.search(r'^ADMIN_VERSION = "(.+)"', (ROOT / "web/app/app.py").read_text(), re.M)[1]
+VERSION = re.search(r'^ADMIN_VERSION = "(.+)"', (ROOT / "web/app/engine.py").read_text(), re.M)[1]
 SERVER = f"ghcr.io/jburanen/freeradius-ldap:{VERSION}"
 ADMIN = f"ghcr.io/jburanen/freeradius-ldap-admin:{VERSION}"
 ENV = {

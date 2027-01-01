@@ -13,6 +13,13 @@ rejected.
 **Rejected alternatives:** ...
 ```
 
+## 2027-01-01 — Panel split into engine, cluster sync and web part
+**Decided:** `engine.py` (standard library only), `sync.py` and `app.py`; ctl.py
+imports only the engine. The engine reads peers.json and pending.json, because
+`ctl.py status` reports them, but only sync.py writes them or calls a peer.
+**Why:** ctl.py needed Flask and ADMIN_GROUP without having a sign-in; prepares
+for a mode without the web panel.
+
 ## 2026-12-30 — Released as two prebuilt images on GHCR (1.8.0)
 **Decided:** `ghcr.io/jburanen/freeradius-ldap` (official alpine image + raddb +
 supervisor script) and `ghcr.io/jburanen/freeradius-ldap-admin`, one version for
