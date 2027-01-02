@@ -246,7 +246,7 @@ stays down until the next `docker compose up -d`.
 Set the release to run in `.env`, then pull and recreate:
 
 ```sh
-# in .env:  STACK_VERSION=1.9.0
+# in .env:  STACK_VERSION=1.9.1
 docker compose pull
 docker compose up -d
 ```

@@ -16,7 +16,7 @@ name: freeradius-ldap
 
 services:
   freeradius:
-    image: ghcr.io/jburanen/freeradius-ldap:${STACK_VERSION:-1.9.0}
+    image: ghcr.io/jburanen/freeradius-ldap:${STACK_VERSION:-1.9.1}
     container_name: freeradius
     env_file: .env
     ports:
@@ -41,7 +41,7 @@ services:
   # Manages RADIUS clients and custom reply attributes, here without its web
   # panel. It needs none of the settings of the panel, such as ADMIN_GROUP.
   radius-admin:
-    image: ghcr.io/jburanen/freeradius-ldap-admin:${STACK_VERSION:-1.9.0}
+    image: ghcr.io/jburanen/freeradius-ldap-admin:${STACK_VERSION:-1.9.1}
     container_name: freeradius-admin
     env_file: .env
     environment:
