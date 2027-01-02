@@ -6,8 +6,7 @@
   "version": "1.9.0",
   "description": "Controls deployments of freeradius-ldap, alone or in clusters: their RADIUS clients and attribute rules, restarts, upgrades and logs.",
   "capabilities": [
-    "authentication",
-    "containers"
+    "authentication"
   ],
   "api_version": "9.17",
   "author": "jburanen",

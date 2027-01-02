@@ -97,7 +97,7 @@ class FreeradiusLdapPlugin(Plugin):
         source_url="https://github.com/jburanen/freeradius-ldap/tree/main/majakka-plugin/"
         "freeradius_ldap",
         tier=PluginTier.MODULAR,
-        capabilities=[Capability.AUTHENTICATION, Capability.CONTAINERS],
+        capabilities=[Capability.AUTHENTICATION],
         uses_hosts=True,
         default_tag="freeradius",
         refresh=RefreshSpec(action="refresh"),
